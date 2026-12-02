@@ -2848,6 +2848,12 @@
       } catch {}
     }
 
+    // Light GA4 events for how the web app gets used. Names and lists only —
+    // never a title, note or anything a member typed.
+    function track(name, params) {
+      try { if (typeof gtag === 'function') gtag('event', name, params || {}); } catch {}
+    }
+
     function loginShowStep(step) {
       loginState.step = step;
       document.querySelectorAll('#loginOverlay .login-step').forEach(el => el.classList.add('hidden'));
@@ -3365,6 +3371,7 @@
     // first offers a passkey, as iOS does — not after Apple or Google, which
     // are already one tap, and not after a passkey.
     async function finishLogin(enrolled = false, opts = {}) {
+      if (!enrolled) track('login');
       if (opts.viaCode && await shouldOfferPasskey()) {
         pendingLoginEnrolled = enrolled;
         loginShowStep('passkeyOffer');
@@ -4268,6 +4275,7 @@
         closeModal();
         shows.push(saved.show);
         renderShows();
+        track('add_show', { list: body.list, source: 'search' });
         showToast(`Added "${saved.show.title}"`);
       } catch (e) {
         showToast('Network error. Try again.', { tone: 'error' });
@@ -4288,6 +4296,7 @@
         if (res.ok) {
           show.list = newList;
           renderShows();
+          if (!opts.silent) track('move_show', { from_list: oldList, to_list: newList });
           if (!opts.silent) {
             showToast(`Moved to ${LIST_LABELS[newList] || newList}`, {
               action: { label: 'Undo', onClick: () => moveShow(showId, oldList, { silent: true }) },
@@ -4595,6 +4604,7 @@
           );
         } else if (data.show) {
           closeAddMyList();
+          track('add_show', { list, source: 'other_member' });
           showToast(`Added to your ${LIST_LABELS[list] || list} list`);
         } else {
           failToast(res, data.error === 'rate_limited'
@@ -4919,6 +4929,7 @@
           return;
         }
         if (!res.ok) { failToast(res, 'Couldn’t add'); return; }
+        track('add_show', { list, source: 'detail' });
         showToast(`Added to ${LIST_LABELS[list] || list}`);
         if (typeof loadShows === 'function') loadShows();
         await reRenderDetail();
