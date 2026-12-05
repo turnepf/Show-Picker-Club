@@ -194,6 +194,8 @@ function addRow(env, { title, tmdbId, list, movie = 0, member = 'patrick', enric
   // stale date can pull it forward. The next-episode date is the copy's own.
   env._db.prepare('UPDATE shows SET current_season = ?, next_season_date = ? WHERE id = ?')
     .run(filled && !movie ? 2 : null, nextDate, id);
+  // ...and the day its last episode aired (migration 093), for the same reason.
+  if (filled && !movie) env._db.prepare('UPDATE titles SET last_episode_date = ? WHERE tmdb_id = ? AND tmdb_type = ?').run('2026-10-15', tmdbId, 'tv');
   env._db.prepare('INSERT INTO actors (show_id, name, imdb_id, ord) VALUES (?, ?, ?, 0)').run(id, `${title} Lead`, 'nm0000001');
   return id;
 }
@@ -445,6 +447,17 @@ console.log('\nStale dates on Watching and Awaiting jump the age rotation');
   fetchLog = [];
   await runEnrich(env, { max_tmdb: 1 });
   check('a Watching row with no current season yet goes first', fetchedTv()[0] === 704, JSON.stringify(fetchedTv()));
+}
+{
+  const env = makeEnv();
+  addRow(env, { title: 'Succession', tmdbId: 702, list: 'loved', enrichedAt: '2026-08-01', filled: true });
+  addRow(env, { title: 'The Bear', tmdbId: 704, list: 'watching', enrichedAt: '2026-09-20', filled: true });
+  env._db.prepare('UPDATE titles SET last_episode_date = NULL WHERE tmdb_id = 704').run();
+  fetchLog = [];
+  await runEnrich(env, { max_tmdb: 1 });
+  check('a Watching row with no last-aired date yet goes first', fetchedTv()[0] === 704, JSON.stringify(fetchedTv()));
+  const t = env._db.prepare("SELECT last_episode_date AS d FROM titles WHERE tmdb_id = 704").get();
+  check('the pass stores the day the last episode aired', t.d === '2026-10-15', JSON.stringify(t));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
