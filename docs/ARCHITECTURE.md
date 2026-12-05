@@ -1238,10 +1238,11 @@ deliver, with To, Subject and the rendered body. Pinned by
 
 - **Slug param:** `params.slug` is the full final segment, e.g. `quinn.ics`. The handler strips `.ics`.
 - **Membership check:** 404 if the slug isn't a known member.
-- **Query:** all active shows for that member with `list IN ('watching','waiting')` and `(next_season_date IS NOT NULL OR season_end_date IS NOT NULL)`.
+- **Query:** all active shows for that member with `list IN ('watching','waiting')` and `(next_season_date IS NOT NULL OR season_end_date IS NOT NULL OR last_episode_date` within the last 14 days`)`.
 - **Events emitted:**
   - One per show with `next_season_date` (uid: `show-<id>-premiere@showpicker.club`).
   - One per show with `season_end_date != next_season_date` (uid: `show-<id>-finale@showpicker.club`).
+  - One per show whose latest aired episode (`titles.last_episode_date`, migration 093, from TMDB's `last_episode_to_air`) fell in the last 14 days (uid: `show-<id>-aired@showpicker.club`, summary `New episode: <Title> on <Network>`) — so a member can see what there is to catch up on. Only the latest episode is known, so a show that aired several in the window appears once. `DATES_STALE` in `api/enrich.js` also selects Watching/Awaiting rows with no `last_episode_date`, so it fills within a night or two.
   - One per `member_subscriptions` row with `status = 'paused'` and a `resubscribe_date` set (uid: `resub-<slug>-<network-slug>@showpicker.club`, summary `Resubscribe to <Network>`). These come from the Subscription Audit.
 - **Event fields:**
   - `SUMMARY`: `<Title> on <Network>` (or just `<Title>` if no network).

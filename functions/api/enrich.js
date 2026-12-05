@@ -194,7 +194,7 @@ const HOT_UNFILLED = `(${HOT_LIST} AND tmdb_status IS NULL AND ${NOT_TRIED_RECEN
 // window keeps a show TMDB hasn't moved on yet to one retry a night. Only
 // these two lists carry next-episode dates at all.
 const DATES_STALE = `(archived = 0 AND list IN ('watching', 'waiting') AND ${NOT_TRIED_RECENTLY}
-  AND ((next_season_date IS NOT NULL AND next_season_date < date('now')) OR current_season IS NULL))`;
+  AND ((next_season_date IS NOT NULL AND next_season_date < date('now')) OR current_season IS NULL OR last_episode_date IS NULL))`;
 
 // The copies the passes choose from, with the show's own facts taken from the
 // shared row (titles, migration 076) rather than the copy (normalizing, step
@@ -206,7 +206,7 @@ const DATES_STALE = `(archived = 0 AND list IN ('watching', 'waiting') AND ${NOT
 // enriched_at) still come from the copy.
 const COPIES = `(SELECT s.id, t.name AS title, s.movie, s.list, s.archived, s.network, s.network_url, s.network_logo_url,
          s.member_slug, s.enriched_at, s.tmdb_id, s.tmdb_type, s.next_season_date,
-         t.poster_url, t.episodes_released, t.genres, t.streaming_on, t.tmdb_status, t.current_season,
+         t.poster_url, t.episodes_released, t.genres, t.streaming_on, t.tmdb_status, t.current_season, t.last_episode_date,
          EXISTS (SELECT 1 FROM title_cast c WHERE c.tmdb_type = t.tmdb_type AND c.tmdb_id = t.tmdb_id) AS has_cast
     FROM shows s
     LEFT JOIN titles t ON t.tmdb_id = s.tmdb_id

@@ -10,6 +10,12 @@
 
 import { timingSafeEqual } from '../_shared/secrets.js';
 
+// How far back the feed reaches for episodes that have already aired, so a
+// member can see what they could catch up on. Only the latest aired episode
+// of a show is known (TMDB's last_episode_to_air), so a show that aired three
+// in the window shows once, on its most recent day.
+const CATCH_UP_DAYS = 14;
+
 export async function onRequestGet(context) {
   const { env, request, params } = context;
   let slug = String(params.slug || '');
@@ -41,11 +47,12 @@ export async function onRequestGet(context) {
 
   const { results } = await env.DB.prepare(
     `SELECT id, title, network, network_url, list, recommended_by,
-            next_season_date, season_end_date
+            next_season_date, season_end_date, last_episode_date
      FROM shows_v
      WHERE member_slug = ? AND archived = 0
        AND list IN ('watching','waiting')
-       AND (next_season_date IS NOT NULL OR season_end_date IS NOT NULL)`
+       AND (next_season_date IS NOT NULL OR season_end_date IS NOT NULL
+            OR last_episode_date >= date('now', '-${CATCH_UP_DAYS} days'))`
   ).bind(slug).all();
 
   // Resubscribe reminders for services the member paused with a target date,
@@ -75,6 +82,8 @@ export async function onRequestGet(context) {
   ];
 
   const memberName = displayName(member);
+  const today = new Date().toISOString().slice(0, 10);
+  const since = new Date(Date.now() - CATCH_UP_DAYS * 86400000).toISOString().slice(0, 10);
   for (const s of results) {
     // /show/:id is the universal link the widgets use: it opens the show's
     // card in the app, and on the web for anyone without it.
@@ -82,6 +91,16 @@ export async function onRequestGet(context) {
     const url = isRealShowUrl(s.network_url) ? s.network_url : showUrl;
     const desc = describeShow(s, memberName, showUrl);
     const summary = s.network ? `${s.title} on ${s.network}` : s.title;
+    if (s.last_episode_date && s.last_episode_date >= since && s.last_episode_date <= today) {
+      lines.push(...buildEvent({
+        uid: `show-${s.id}-aired@showpicker.club`,
+        dtstamp,
+        date: s.last_episode_date,
+        summary: `New episode: ${summary}`,
+        description: desc,
+        url,
+      }));
+    }
     if (s.next_season_date) {
       lines.push(...buildEvent({
         uid: `show-${s.id}-premiere@showpicker.club`,

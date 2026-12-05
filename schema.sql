@@ -417,6 +417,7 @@ CREATE TABLE IF NOT EXISTS titles (
   next_season_date TEXT, season_end_date TEXT, streaming_on TEXT, free_on TEXT, studio TEXT, original_language TEXT,
   imdb_id TEXT, tmdb_status TEXT, watch_link TEXT,
   current_season INTEGER, season_premiere_date TEXT,
+  last_episode_date TEXT,
   synced_at TEXT,
   PRIMARY KEY (tmdb_type, tmdb_id)
 );
@@ -497,7 +498,8 @@ CREATE VIEW shows_v AS
     t.tmdb_status AS tmdb_status,
     t.free_on AS free_on,
     t.current_season AS current_season,
-    t.season_premiere_date AS season_premiere_date
+    t.season_premiere_date AS season_premiere_date,
+    t.last_episode_date AS last_episode_date
     FROM shows s
     LEFT JOIN titles t
       ON t.tmdb_id = s.tmdb_id

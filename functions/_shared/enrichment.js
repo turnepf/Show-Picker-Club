@@ -222,13 +222,20 @@ export function extractTmdbDetailFields(detail, mediaType) {
     ? { currentSeason: null, seasonPremiereDate: null }
     : currentSeasonOf(detail);
 
+  // The most recent episode to have aired (migration 093), which the calendar
+  // feed shows for two weeks so a member can see what they could catch up on.
+  // TMDB's next_episode_to_air replaces this the moment an episode airs, so
+  // it has to be kept on its own.
+  const lastAir = mediaType === 'movie' ? null : detail.last_episode_to_air?.air_date;
+  const lastEpisodeDate = typeof lastAir === 'string' && YMD.test(lastAir) ? lastAir : null;
+
   return {
     overview, backdropUrl, tmdbRating, contentRating, trailerKey,
     director, directorPersonId, runtime, releaseYear, providerNetwork, providerLogoUrl, providerLogos, flatrateNetworks, watchLink,
     storefronts, availability,
     episodesReleased, voteCount, tagline, originalLanguage, studio,
     imdbId, tmdbStatus, freeNetworks, genres, seasonsReleased,
-    currentSeason, seasonPremiereDate,
+    currentSeason, seasonPremiereDate, lastEpisodeDate,
   };
 }
 
@@ -311,7 +318,7 @@ const EMPTY_DETAIL = {
   originalLanguage: null, studio: null,
   imdbId: null, tmdbStatus: null, freeNetworks: null,
   genres: null, seasonsReleased: null,
-  currentSeason: null, seasonPremiereDate: null,
+  currentSeason: null, seasonPremiereDate: null, lastEpisodeDate: null,
 };
 
 // Retries on 429 (rate limit) with backoff — otherwise a burst of many

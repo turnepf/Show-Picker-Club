@@ -129,6 +129,8 @@ jobs:
         run: node scripts/show-edit-identity-test.mjs
       - name: A memo-only save never reaches TMDB or the lookup ceiling
         run: node scripts/memo-save-test.mjs
+      - name: The calendar feed reaches two weeks back for episodes already aired
+        run: node scripts/calendar-feed-test.mjs
       - name: MCP server and OAuth give an AI app the member's permissions, no more
         run: node scripts/mcp-test.mjs
       - name: Club-wide queries are admin-only, a spec rather than SQL, and keep memos unreadable
