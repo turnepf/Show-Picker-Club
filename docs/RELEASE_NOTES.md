@@ -45,7 +45,8 @@ the Prime Video home screen, for titles where we have a direct link to them.
 
 ## Unreleased — the update after 1.9
 
-Nothing yet.
+- iPhone: Search is now its own tab at the bottom of the screen, so it's always in the same place, whatever screen you're on.
+- iPhone: on a member's lists, the button for adding a show is now a +.
 
 ---
 

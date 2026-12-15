@@ -24,7 +24,9 @@ struct HomeView: View {
     @State private var showingConnectedApps = false
     @State private var showAICard = false
     @State private var showingExport = false
-    @State private var showingSearch = false
+    // Home or Search. Search is a tab, not a button, so it sits in the same
+    // place on every screen — members often open the app only to search.
+    @State private var tab: HomeTab = .home
     @State private var shakePick: Show?
     // Owned by RootView so it survives a fold/unfold swap to the split view
     // and back (IPadHomeView translates it to and from its own selection).
@@ -53,27 +55,37 @@ struct HomeView: View {
     }
 
     var body: some View {
+        Group {
+            if #available(iOS 18, *) {
+                TabView(selection: $tab) {
+                    Tab("Home", systemImage: "house", value: HomeTab.home) { homeStack }
+                    Tab(value: HomeTab.search, role: .search) { searchTab }
+                }
+            } else {
+                TabView(selection: $tab) {
+                    homeStack
+                        .tabItem { Label("Home", systemImage: "house") }
+                        .tag(HomeTab.home)
+                    searchTab
+                        .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                        .tag(HomeTab.search)
+                }
+            }
+        }
+        // ⌘F on a hardware keyboard goes to the Search tab.
+        .onAppCommand(.showSearchCommand) { tab = .search }
+        // Anything that pushes a screen onto Home's stack — a universal link,
+        // a widget, a shake pick — has to be seen, so it brings Home forward.
+        .onChange(of: path) { _, _ in tab = .home }
+    }
+
+    private var searchTab: some View {
+        SearchView(embedded: true).environmentObject(auth)
+    }
+
+    private var homeStack: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                HStack {
-                    Text("Show Picker Club")
-                        .font(.largeTitle.bold())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Spacer()
-                    Button {
-                        showingSearch = true
-                    } label: {
-                        Image(systemName: "magnifyingglass").font(.title3)
-                    }
-                    .accessibilityLabel("Search")
-                    .padding(.trailing, 4)
-                    accountControl
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-
                 OfflineBanner()
 
                 List {
@@ -251,7 +263,12 @@ struct HomeView: View {
                 .task { if loading { await load() } }
                 .overlay { if loading && members.isEmpty { ProgressView() } }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Show Picker Club")
+            // The account menu is a real toolbar item, so on the folded iPhone
+            // Duo it joins the side rail with every other screen's buttons.
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { accountControl }
+            }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .member(let m):
@@ -316,16 +333,12 @@ struct HomeView: View {
             } message: { _ in
                 Text(GroupInviteConfirmation.message)
             }
-            .sheet(isPresented: $showingSearch) {
-                SearchView().environmentObject(auth)
-            }
             .sheet(item: $shakePick) { pick in
                 ShakePickView(show: pick).environmentObject(auth)
             }
             .onShake { Task { await handleShake() } }
             // Menu-bar and hardware-keyboard commands (⌘F, ⌘R on Mac Catalyst
             // and an iPad with a keyboard).
-            .onAppCommand(.showSearchCommand) { showingSearch = true }
             .onAppCommand(.refreshCommand) { Task { await load() } }
             // A link that needed a session (a group invite) waits for one
             // rather than being dropped when the login sheet takes over.
@@ -631,14 +644,14 @@ struct HomeView: View {
                     Button {} label: { Text(Self.buildIdentifier) }
                         .disabled(true)
                 } label: {
-                    Image(systemName: "person.crop.circle").font(.title)
+                    Image(systemName: "person.crop.circle")
                 }
                 .accessibilityLabel("Account")
             } else {
                 Button {
                     showingLogin = true
                 } label: {
-                    Image(systemName: "person.crop.circle").font(.title)
+                    Image(systemName: "person.crop.circle")
                 }
                 .accessibilityLabel("Log in")
             }
@@ -804,4 +817,8 @@ struct GroupInviteConfirmation: Identifiable {
 
     static let message = "Group members see each other's lists, vibe and what everyone's watching. Only join groups from people you know."
     static let deadLine = "That invite link has expired or been used up. Ask whoever sent it for a new one."
+}
+
+enum HomeTab: Hashable {
+    case home, search
 }

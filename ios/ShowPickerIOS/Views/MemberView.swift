@@ -233,15 +233,17 @@ struct MemberView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Find a Show, on every member page — the one way to add, and
-                // it turns up your archived copies too (the restore path).
-                Button { showingSearch = true } label: { Image(systemName: "magnifyingglass") }
+                // Find a Show, seeded with the list on screen — the one way to
+                // add, and it turns up your archived copies too (the restore
+                // path). A "+" rather than a magnifying glass: plain search is
+                // the Search tab, and two magnifying glasses on one screen
+                // would read as two different searches.
+                Button { showingSearch = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Find a show to add")
             }
             ToolbarItem(placement: .topBarTrailing) { sortMenu }
             // Own lists only — importing writes to the signed-in member, so
-            // it would be a lie on someone else's page. There is no separate
-            // "+": adding a show starts from the search above.
+            // it would be a lie on someone else's page.
             ToolbarItem(placement: .topBarTrailing) {
                 if isMine {
                     Button { showingImport = true } label: {
