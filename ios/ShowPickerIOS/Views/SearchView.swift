@@ -16,6 +16,10 @@ struct SearchView: View {
     // The list a new show starts on. My Shows passes the list on screen, so
     // searching from Awaiting adds to Awaiting; Home leaves it at Watching.
     var initialList: ShowList = .watching
+    // True when this is the app's Search tab rather than a sheet: the field
+    // is the system search field (.searchable, which the tab bar hosts), and
+    // there is nothing to dismiss, so no Done button.
+    var embedded = false
 
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
@@ -67,7 +71,7 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
+                if !embedded { Section {
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Show or movie title", text: $query)
@@ -76,7 +80,7 @@ struct SearchView: View {
                             .submitLabel(.search)
                             .focused($fieldFocused)
                     }
-                }
+                } }
                 if !auth.isLoggedIn {
                     Section {
                         Text("Sign in to find shows and add them to your lists.")
@@ -122,11 +126,16 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Find a Show")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationBarTitleDisplayMode(embedded ? .large : .inline)
+            .toolbar {
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
+            .modifier(SystemSearchField(enabled: embedded, query: $query))
             .task { await loadLibraries() }
             .task(id: trimmed) { await searchTitles() }
-            .onAppear { fieldFocused = true }
+            .onAppear { if !embedded { fieldFocused = true } }
             .sheet(item: $adding) { target in
                 if let slug = auth.memberSlug {
                     AddEditShowView(memberSlug: slug, initialList: initialList,
@@ -241,4 +250,26 @@ private struct AddTarget: Identifiable {
     let id = UUID()
     let hit: TitleHit?
     let title: String
+}
+
+// The Search tab's field. A modifier rather than an inline `if` so the sheet
+// keeps its own in-list field (focused on open) and the tab gets the system
+// one, pinned under the title.
+private struct SystemSearchField: ViewModifier {
+    let enabled: Bool
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            // Pinned open (.always): a member who opens the tab came to type,
+            // so the field shouldn't hide until they pull the list down.
+            content.searchable(text: $query,
+                               placement: .navigationBarDrawer(displayMode: .always),
+                               prompt: "Show or movie title")
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.words)
+        } else {
+            content
+        }
+    }
 }
