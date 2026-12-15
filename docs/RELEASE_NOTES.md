@@ -43,10 +43,25 @@ the Prime Video home screen, for titles where we have a direct link to them.
 
 ---
 
-## Unreleased — the update after 1.9
+## Unreleased — the update after 1.9.1
 
-- iPhone: Search is now its own tab at the bottom of the screen, so it's always in the same place, whatever screen you're on.
-- iPhone: on a member's lists, the button for adding a show is now a +.
+Nothing yet.
+
+---
+
+## 1.9.1 (build 40) — iPhone and iPad, prepared 2026-12-15
+
+iPhone and iPad only: the change is to the iPhone layout, and the Mac and Apple
+TV are unchanged, so neither needs a 1.9.1. Both projects still carry 1.9.1 / 40
+because the repo keeps them in lockstep.
+
+iPhone and iPad:
+
+```
+Search is now its own tab at the bottom of the screen, so it's always in the same place, whatever screen you're on. On iPhone Duo it sits in the side rail.
+
+On a member's lists, the button for adding a show is now a +.
+```
 
 ---
 
