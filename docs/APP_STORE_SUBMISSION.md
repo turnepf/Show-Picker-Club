@@ -394,8 +394,19 @@ node scripts/asc.mjs custom-page 'iPhone Duo' promo.txt --set APP_IPHONE_DUO ope
 
 Finds the page by name or creates it, writes the en-US promotional text (170
 characters max) and fills each `--set`. A page whose last version was approved
-gets a new one. Sending it to review is done in the web UI: the page → **Add
-for Review**.
+gets a new one. Apple copies the last version's screenshot sets into the new
+version, so `--replace` swaps out only the sets you pass. Sets you leave out
+keep their screenshots.
+
+`custom-page` doesn't send the page to review. Either use the web UI (the page →
+**Add for Review**) or the API, which works too (done 2026-12-15):
+
+1. Create a review submission: `POST /v1/reviewSubmissions` with
+   `platform: IOS` and the app. Or reuse one that is still `READY_FOR_REVIEW`.
+2. Add a `POST /v1/reviewSubmissionItems` whose `appCustomProductPageVersion`
+   is the page version in `PREPARE_FOR_SUBMISSION`.
+3. `PATCH /v1/reviewSubmissions/<id>` with `submitted: true`. The submission
+   goes to `WAITING_FOR_REVIEW`.
 
 Pages so far:
 
@@ -406,7 +417,9 @@ Pages so far:
   a different ID (`c35f0a0b-94f2-4867-acf6-ecb68b38cb07`, submission
   `662001da-…`), which is probably the page's *version* rather than the page.
   The `ppid` has to be the page's ID, so check it in App Store Connect if the
-  link ever opens the default listing.
+  link ever opens the default listing. On 2026-12-15 the Duo set was retaken
+  for the Search tab (open on Slow Horses, folded Home in portrait and in
+  landscape) and sent to review as version `4449115c-…`.
 
 ## 7. The marketing site's App Store link
 
