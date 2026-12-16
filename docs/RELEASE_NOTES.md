@@ -49,7 +49,7 @@ Nothing yet.
 
 ---
 
-## 1.9.1 (build 40) — iPhone and iPad, submitted to App Review 2026-12-15
+## 1.9.1 (build 40) — iPhone and iPad, released (approved and live 2026-12-15)
 
 iPhone and iPad only: the change is to the iPhone layout, and the Mac and Apple
 TV are unchanged, so neither needs a 1.9.1. Both projects still carry 1.9.1 / 40
