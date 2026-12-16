@@ -175,6 +175,14 @@ tracking, so no App Tracking Transparency prompt is presented.
       compliance prompt.
 - [ ] Screenshots and metadata current — including the **Mac** and **Apple
       TV** screenshot sets on the same listing.
+- [ ] **Do the screenshots still match the app?** Go through what this
+      release changes on screen (navigation, headers, buttons, renamed
+      screens) and compare it with every screenshot set on the listing and on
+      the iPhone Duo custom product page (§6c). Retake any that are out of
+      date *before* submitting. Apple only takes new listing screenshots with
+      a new version, so if you miss them now they wait for the next release.
+      (1.9.1 shipped the Search tab with the old Home header in its
+      screenshots.)
 - [ ] **What's New text** filled in from `docs/RELEASE_NOTES.md` (the
       *Unreleased* section). After the version ships, move that section under
       its version and date and open a fresh *Unreleased*.
