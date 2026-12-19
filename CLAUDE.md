@@ -381,7 +381,8 @@ node scripts/asc.mjs status
 
 The App Store Connect operator tool — `status`, `create-version <version>`,
 `set-notes <version> <file>`, `attach <version> <build>`, `upload <ipa|pkg>`,
-`submit <version>`. Reads and writes the app's
+`submit <version>`, `withdraw <version>` (pull a version back out of review
+to swap its build; `--confirm` to act). Reads and writes the app's
 version records directly so a release doesn't depend on three identical
 pastes into the web UI; `set-notes` re-reads Apple and compares SHA-256
 against the local file, which is what actually enforces "byte-identical on

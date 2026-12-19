@@ -386,6 +386,15 @@ A rejected record still fails the check. Claude runs both: when the check passes
 it sends the release without asking Patrick first (his call, 2026-11-12), then
 says so. If the check fails, it reports what failed and doesn't submit.
 
+**Pulling a version back.** To swap the build or text on a version that is
+already waiting for review, run `node scripts/asc.mjs withdraw <v>` to see
+what it would cancel, then `withdraw <v> --confirm`. The record goes back to
+an editable state; upload the new build, `attach` it, and `submit` again. 1.9.2
+went out as build 41 and was replaced by build 42 this way (2026-12-19). A
+build number can be raised for one archive without editing the project, with
+`CURRENT_PROJECT_VERSION=<n>` on the `xcodebuild archive` line — commit the
+same number afterwards so the repo stays in step.
+
 **8. After it ships:** move the version's section in `docs/RELEASE_NOTES.md`
 under its release date and open a fresh *Unreleased*.
 

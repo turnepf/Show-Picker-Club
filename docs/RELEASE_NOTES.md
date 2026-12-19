@@ -49,10 +49,15 @@ Nothing yet.
 
 ---
 
-## 1.9.2 (build 41) — iPhone, iPad and Mac, submitted to App Review 2026-12-19
+## 1.9.2 (build 42) — iPhone, iPad and Mac, submitted to App Review 2026-12-19
 
 iPhone/iPad and Mac only: nothing changed on Apple TV, so it needs no 1.9.2.
-Both projects still carry 1.9.2 / 41 because the repo keeps them in lockstep.
+Both projects still carry 1.9.2 / 42 because the repo keeps them in lockstep.
+
+Build 41 went to review first and was withdrawn the same day, before a
+reviewer picked it up, so build 42 could carry the Groups section of the
+admin Reporting screen too. That screen is admin-only, so the What's New text
+below didn't change.
 
 iPhone, iPad and Mac:
 
