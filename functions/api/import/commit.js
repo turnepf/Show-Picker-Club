@@ -228,6 +228,14 @@ const LEGACY_BATCH = 100;
 const LEGACY_QUIET_MS = 20000; // the next batch arrives in seconds; waitUntil allows 30
 const LEGACY_STALE = '-10 minutes'; // a held import older than this was abandoned
 
+// Resolves once the quiet period has passed. Tests replace it with
+// env.IMPORT_QUIET_WAIT (a function, which no real binding can be) so they
+// decide when the period ends instead of racing a wall-clock timer.
+function quietPeriod(env) {
+  if (typeof env.IMPORT_QUIET_WAIT === 'function') return env.IMPORT_QUIET_WAIT();
+  return new Promise((r) => setTimeout(r, LEGACY_QUIET_MS));
+}
+
 async function legacyBatch(context, session, rows, addedNow, unmatchedNow) {
   const { env } = context;
   const slug = session.member_slug;
@@ -248,8 +256,7 @@ async function legacyBatch(context, session, rows, addedNow, unmatchedNow) {
     await env.DB.prepare(
       'INSERT OR REPLACE INTO import_pending (member_slug, titles, added, stamp) VALUES (?, ?, ?, ?)'
     ).bind(slug, JSON.stringify(titles), added, stamp).run();
-    const quiet = Number.isInteger(env.IMPORT_QUIET_MS) ? env.IMPORT_QUIET_MS : LEGACY_QUIET_MS; // tests shorten it
-    context.waitUntil(new Promise((r) => setTimeout(r, quiet)).then(async () => {
+    context.waitUntil(quietPeriod(env).then(async () => {
       const mine = await env.DB.prepare(
         'DELETE FROM import_pending WHERE member_slug = ? AND stamp = ? RETURNING titles, added'
       ).bind(slug, stamp).first();

@@ -501,7 +501,12 @@ console.log('\n== an older app that sends no `final` still gets one note');
   // "will be added as typed") in 100-row batches and never says final. The
   // server sets them aside, so it sends the note itself: one per import, not
   // one per batch, with the import's whole count.
-  const env = makeEnv({ RESEND_API_KEY: 'test-resend', IMPORT_QUIET_MS: 30 });
+  // The quiet period ends only when the test says so: each full batch's
+  // timer is held here until elapse(), so how long the runner takes between
+  // batches can't let an earlier batch's timer fire mid-import.
+  const timers = [];
+  const elapse = () => { while (timers.length) timers.shift()(); };
+  const env = makeEnv({ RESEND_API_KEY: 'test-resend', IMPORT_QUIET_WAIT: () => new Promise((r) => timers.push(r)) });
   env._db.prepare("INSERT INTO member_emails (email, member_slug, is_primary) VALUES ('patrick@example.com', 'patrick', 1)").run();
   resend.length = 0;
   const pending = [];
@@ -524,6 +529,8 @@ console.log('\n== an older app that sends no `final` still gets one note');
   const b1 = await legacy(batch(100, 'Lost Tape One'));
   const b2 = await legacy(batch(100, 'Lost Tape Two'));
   const b3 = await legacy(batch(30, 'Lost Tape Three'));
+  check('each full batch started a quiet-period timer', timers.length === 2, `timers ${timers.length}`);
+  elapse();
   await settle();
   check('a three-batch import waits for its short last batch', b1.emailed === false && b2.emailed === false && b3.emailed === true, JSON.stringify([b1.emailed, b2.emailed, b3.emailed]));
   check('and sends exactly one note', resend.length === 1, `sent ${resend.length}`);
@@ -535,6 +542,9 @@ console.log('\n== an older app that sends no `final` still gets one note');
   env._db.prepare('DELETE FROM shows').run();
   const exact = await legacy(batch(100, 'Exactly A Hundred'));
   check('an import of exactly 100 sends nothing yet', exact.emailed === false && resend.length === 0);
+  await Promise.resolve();
+  check('nor before its quiet period ends', resend.length === 0 && timers.length === 1, `sent ${resend.length}, timers ${timers.length}`);
+  elapse();
   await settle();
   check('and sends its note once the quiet period passes', resend.length === 1 && /Exactly A Hundred/.test(resend[0].text) && /We added 99 shows/.test(resend[0].text), resend[0]?.text);
 
