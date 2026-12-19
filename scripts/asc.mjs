@@ -16,6 +16,7 @@
 //   node scripts/asc.mjs attach 1.4.1 24
 //   node scripts/asc.mjs create-version 1.6
 //   node scripts/asc.mjs submit 1.6 --confirm
+//   node scripts/asc.mjs withdraw 1.6 --confirm
 //   node scripts/asc.mjs review-account 1.6
 //   node scripts/asc.mjs screenshots 1.6.2 APP_IPHONE_DUO a.png b.png --replace
 //   node scripts/asc.mjs custom-page 'iPhone Duo' promo.txt --set APP_IPHONE_DUO a.png --replace
@@ -638,6 +639,40 @@ async function cmdSubmit(versionString, flag) {
   }
 }
 
+// Pull a version back out of App Review, to swap its build or text before a
+// reviewer picks it up. Cancels every open review submission that holds the
+// version, on each platform; the record goes back to an editable state and
+// `attach` / `submit` work on it again. Without --confirm it only lists what
+// it would cancel. A version already approved is past this — there is
+// nothing to withdraw, and the next build is a new version.
+const OPEN_SUBMISSION_STATES = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'UNRESOLVED_ISSUES'];
+
+async function cmdWithdraw(versionString, flag) {
+  if (!versionString) die('usage: withdraw <version> [--confirm]');
+  const rows = await versions(versionString);
+  if (!rows.length) die(`No version records for ${versionString}`);
+  const ids = new Set(rows.map(v => v.id));
+  let found = 0;
+  for (const plat of [...new Set(rows.map(v => v.attributes.platform))]) {
+    for (const state of OPEN_SUBMISSION_STATES) {
+      const subs = await get(`/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=${plat}` +
+        `&filter[state]=${state}&limit=10`);
+      for (const sub of subs.data || []) {
+        const items = await get(`/v1/reviewSubmissions/${sub.id}/items?include=appStoreVersion&limit=50`);
+        if (!(items.data || []).some(i => ids.has(i.relationships?.appStoreVersion?.data?.id))) continue;
+        found++;
+        if (flag !== '--confirm') { console.log(`  ${plat.padEnd(7)} ${state}, would cancel`); continue; }
+        await call('PATCH', `/v1/reviewSubmissions/${sub.id}`, {
+          data: { type: 'reviewSubmissions', id: sub.id, attributes: { canceled: true } },
+        });
+        console.log(`  ${plat.padEnd(7)} ${state}, cancel requested`);
+      }
+    }
+  }
+  if (!found) return console.log(`Nothing to withdraw: ${versionString} isn't waiting for or in review.`);
+  if (flag !== '--confirm') console.log(`\nRun again with --confirm to pull ${versionString} out of review.`);
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
   case 'status': await cmdStatus(); break;
@@ -664,6 +699,7 @@ switch (cmd) {
     break;
   }
   case 'submit': await cmdSubmit(rest[0], rest[1]); break;
+  case 'withdraw': await cmdWithdraw(rest[0], rest[1]); break;
   case 'review-account': await cmdReviewAccount(rest[0]); break;
   case 'screenshots': {
     const i = rest.indexOf('--platform');
@@ -686,6 +722,6 @@ switch (cmd) {
     break;
   }
   default:
-    console.log('usage: node scripts/asc.mjs <status | create-version <version> | set-notes <version> <file> | attach <version> <build> | upload <file> | submit <version> [--confirm] | review-account <version> | screenshots <version> <TYPE> <file>... [--replace] | custom-page <name> <promo.txt> --set <TYPE> <file>... [--replace]>');
+    console.log('usage: node scripts/asc.mjs <status | create-version <version> | set-notes <version> <file> | attach <version> <build> | upload <file> | submit <version> [--confirm] | withdraw <version> [--confirm] | review-account <version> | screenshots <version> <TYPE> <file>... [--replace] | custom-page <name> <promo.txt> --set <TYPE> <file>... [--replace]>');
     process.exit(cmd ? 1 : 0);
 }
