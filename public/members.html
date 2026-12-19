@@ -159,6 +159,21 @@
       const data = await res.json();
       allMembers = data.members || [];
       renderSorted();
+      openDeepLinkedMember();
+    }
+
+    // /members?member=<slug> — where an admin lands from a link to someone
+    // else's page (the signup notification email's), as on iOS
+    // (HomeView → adminMemberDetail): that member's card, detail open.
+    function openDeepLinkedMember() {
+      const slug = new URLSearchParams(location.search).get('member');
+      if (!slug) return;
+      const d = [...document.querySelectorAll('details.member-detail')].find(x => x.dataset.slug === slug);
+      if (!d) return;
+      d.open = true;
+      const card = d.closest('.card');
+      card.style.outline = '2px solid var(--tint, #6D63EB)';
+      card.scrollIntoView({ block: 'start' });
     }
 
     // ---- Roster ----

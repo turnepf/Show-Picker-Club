@@ -5,7 +5,7 @@
  * with <script src="/shell.js" defer></script>. On ≥1024px screens it wraps
  * the page in the same letterboxed split view as the main app: the sidebar
  * (My Shows lists; then Groups, Trending, Rate my backlog, Subscription
- * audit, Vibe, Calendar, What's New, Admin; then Members) on the left, the
+ * audit, Vibe, Calendar, Admin; then Your groups) on the left, the
  * page
  * itself as the detail column. Small screens are untouched — the sidebar
  * stays hidden and the page keeps its own single-column layout.
@@ -34,6 +34,7 @@
   var SPRITE =
     '<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">' +
     '<symbol id="s-person" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="9.6" r="3.1"/><path d="M5.9 18.9C7.3 15.9 9.4 14.7 12 14.7s4.7 1.2 6.1 4.2" stroke-linecap="round"/></g></symbol>' +
+    '<symbol id="s-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.6"/><path d="M15.7 15.7 20.6 20.6"/></g></symbol>' +
     '<symbol id="s-person-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M20.8 13.2A8.7 8.7 0 1 1 12.6 3.3"/><circle cx="11.7" cy="10" r="3"/><path d="M5.9 18.7c1.3-2.7 3.3-3.8 5.8-3.8 2.4 0 4.4 1.1 5.7 3.7"/><path d="M18.6 3.4v5M16.1 5.9h5"/></g></symbol>' +
     '<symbol id="s-sparkles" viewBox="0 0 24 24"><g fill="currentColor"><path d="M9.5 6.5 11.1 11 15.5 12.6 11.1 14.2 9.5 18.7 7.9 14.2 3.5 12.6 7.9 11Z"/><path d="M17.5 3 18.4 5.6 21 6.5 18.4 7.4 17.5 10 16.6 7.4 14 6.5 16.6 5.6Z"/><path d="M17.8 13.6 18.5 15.5 20.4 16.2 18.5 16.9 17.8 18.8 17.1 16.9 15.2 16.2 17.1 15.5Z"/></g></symbol>' +
     '<symbol id="s-wrench" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>' +
@@ -90,6 +91,7 @@
     '.shell-titlebar { display: flex; align-items: center; gap: 4px; padding: 12px 0; }' +
     '.shell-title { flex: 1; min-width: 0; font-family: var(--font-sans); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
     '.shell-title a { color: inherit; text-decoration: none; }' +
+    '.shell-titlebar-actions { display: inline-flex; gap: 2px; }' +
     '.shell-side .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 auto; background: none; border: none; padding: 0; color: var(--tint); cursor: pointer; border-radius: 50%; }' +
     '.shell-side .icon-btn:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }' +
     '.shell-side .ic { width: 23px; height: 23px; flex: 0 0 auto; }' +
@@ -239,7 +241,10 @@
     side.innerHTML =
       '<div class="shell-titlebar">' +
       '<h1 class="shell-title"><a href="/?home">Show Picker Club</a></h1>' +
-      '<button class="icon-btn" type="button" title="Account" aria-label="Account"><svg class="ic"><use href="#s-person"/></svg></button>' +
+      '<span class="shell-titlebar-actions">' +
+      '<a class="icon-btn" href="/?find" title="Find a show" aria-label="Find a show"><svg class="ic"><use href="#s-search"/></svg></a>' +
+      '<button class="icon-btn shell-account" type="button" title="Account" aria-label="Account"><svg class="ic"><use href="#s-person"/></svg></button>' +
+      '</span>' +
       '</div>' +
       '<div class="shell-groups"><div class="ios-group">' +
       iconRow('/?home', 'Log in to see your shows', 'person-plus') +
@@ -251,15 +256,17 @@
     body.appendChild(sprite.firstChild);
     body.appendChild(side);
     body.appendChild(detail);
-    side.querySelector('.icon-btn').addEventListener('click', function (e) { accountTapped(e.currentTarget); });
+    side.querySelector('.shell-account').addEventListener('click', function (e) { accountTapped(e.currentTarget); });
 
     // Fill in auth-dependent groups + the member roster.
     Promise.all([
       fetch('/auth/check', { headers: platformHeader() }).then(function (r) { return r.json(); }).catch(function () { return {}; }),
       fetch('/api/members').then(function (r) { return r.json(); }).catch(function () { return {}; }),
+      fetch('/api/group-members').then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }),
     ]).then(function (res) {
       var auth = res[0] || {};
       var members = (res[1] && res[1].members) || [];
+      var mates = (res[2] && res[2].members) || [];
       if (auth.authenticated && auth.member) authMember = auth.member;
 
       var html = '';
@@ -299,14 +306,22 @@
         }).join('');
       }
       html += '<div class="ios-group">' + discover + '</div>';
-      if (members.length) {
+      // People, not the club: you plus the members you share a private group
+      // with ("Your groups", as on the iPad sidebar), and nothing logged out
+      // or outside every group.
+      var mateSlugs = {};
+      mates.forEach(function (m) { mateSlugs[m.slug] = true; });
+      var roster = authMember && mates.length
+        ? members.filter(function (m) { return m.slug === authMember || mateSlugs[m.slug]; })
+        : [];
+      if (roster.length) {
         // Most recently active first — the sidebar roster order.
-        var sorted = members.slice().sort(function (a, b) {
+        var sorted = roster.slice().sort(function (a, b) {
           var la = a.last_activity_at || '', lb = b.last_activity_at || '';
           if (la !== lb) return la > lb ? -1 : 1;
           return 0;
         });
-        html += '<h3 class="ios-group-header">Members</h3><div class="ios-group shell-members">' +
+        html += '<h3 class="ios-group-header">Your groups</h3><div class="ios-group shell-members">' +
           sorted.map(memberRow).join('') + '</div>';
       }
       /* TMDB is the sole enrichment source (OMDB retired 2026-07), so the
