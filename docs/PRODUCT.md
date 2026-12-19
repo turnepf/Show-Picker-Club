@@ -380,11 +380,29 @@ PWA was retired in 2026-08 and stays retired).
    Reporting sections (sign-in methods, account creation, calendar, logins),
    and the foreground vibe re-score with its per-title log. **Done.**
 
+9. A December 2026 audit caught four more, all closed in one PR:
+   - **Find a Show from every page.** The sidebar on the secondary pages
+     (Groups, Vibe, Reporting…) has the magnifier the main app's sidebar
+     has, opening Find a Show through `/?find`.
+   - **The member page's header matches iOS:** a "+" (Find a show to add)
+     rather than a second magnifier, and a Paste a list button on your own
+     lists only, since an import writes to the signed-in member.
+   - **The sidebar roster is "Your groups"**, you and the people you share a
+     private group with, the same as the iPad sidebar. It used to list the
+     whole club; it's now hidden logged out and when you're in no group.
+   - **An admin following a link to someone else's page from outside the
+     site** (the signup notification email) lands on that member's card in
+     Manage members (`/members?member=<slug>`, detail open), as iOS does with
+     the universal link. Browsing inside the site still opens their lists.
+   **Done.**
+
 The freeze-era gap is closed. What remains different is deliberate: no
 widgets, share extension, shake to pick, watch hand-off or offline mode (none
 is a browser thing, and the PWA stays retired); group icons drawn as emoji
 rather than SF Symbols; and Find a Show on someone else's page still opens the
-short "add to my list" form. New work keeps parity from here — see
+short "add to my list" form; and small screens have no Home | Search tab
+bar, since every page already links Home and Home carries the search. New
+work keeps parity from here — see
 CLAUDE.md's working preferences.
 
 ## Native apps

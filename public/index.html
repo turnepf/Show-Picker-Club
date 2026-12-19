@@ -1132,9 +1132,9 @@
       /* Search + account also live in the sidebar titlebar on the split
          view — the header copies hide (their logged-in/out state kept
          drifting out of sync with the sidebar's), and the emptied top row
-         collapses so the content pulls up. The + (add show) stays: it's
-         page-specific and has no sidebar counterpart. */
-      #showPage #searchBtn, #showPage #loginBtn, #showPage #logoutBtn { display: none; }
+         collapses so the content pulls up. The + (add show) and Paste a
+         list stay: they're page-specific, as on the iPad toolbar. */
+      #showPage #loginBtn, #showPage #logoutBtn { display: none; }
       #showPage .header-top { min-height: 0; }
       /* Subscription audit lives in the sidebar on the split view, so the
          duplicate under-list row hides (Vibe + Calendar live in the nav on
@@ -1174,6 +1174,7 @@
     <symbol id="i-chevron-up" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5.5 15 12 8.3 18.5 15"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5H7.8A1.8 1.8 0 0 0 6 6.3v11.4a1.8 1.8 0 0 0 1.8 1.8h5.7M10.5 12h10M17 8.5 20.5 12 17 15.5"/></symbol>
     <symbol id="i-export" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3.5M8.5 7 12 3.5 15.5 7M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16.5" rx="2.2"/><rect x="9" y="2.8" width="6" height="3.6" rx="1.1"/></g></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5.2v13.6M5.2 12h13.6"/></symbol>
     <symbol id="i-creditcard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.8" y="5.5" width="18.4" height="13" rx="2.2"/><path d="M2.8 9.8h18.4" stroke-width="2.2"/></g></symbol>
     <symbol id="i-people" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9.2" cy="9" r="3.2"/><path d="M3.4 19.2c.9-3 3-4.4 5.8-4.4s4.9 1.4 5.8 4.4"/><path d="M16.4 6.3a3.2 3.2 0 0 1 0 6.1"/><path d="M17.6 14.9c2.1.3 3.4 1.7 4 4.3"/></g></symbol>
@@ -1426,8 +1427,8 @@
           <span class="ios-item-label">Trending</span>
         </a>
       </nav>
-      <h3 class="ios-group-header">Members</h3>
-      <nav class="ios-group side-members" id="sideMembersList"></nav>
+      <h3 class="ios-group-header hidden" id="sideMembersHeader">Your groups</h3>
+      <nav class="ios-group side-members hidden" id="sideMembersList"></nav>
       <p class="ios-footnote">Ratings and metadata from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming links from Watchmode.</p>
     </aside>
 
@@ -1438,7 +1439,12 @@
             <a href="/?home" class="back-link" title="All members" aria-label="Back to all members"><svg class="ic"><use href="#i-chevron-left"/></svg>Home</a>
           </div>
           <div class="header-actions">
-            <button class="icon-btn" id="searchBtn" title="Find a show to add" aria-label="Find a show to add" onclick="openFindModal()"><svg class="ic"><use href="#i-search"/></svg></button>
+            <!-- A "+" rather than a magnifier, as on iOS (MemberView): plain
+                 search is the sidebar's / Home's, and two magnifiers on one
+                 screen read as two different searches. -->
+            <button class="icon-btn" id="searchBtn" title="Find a show to add" aria-label="Find a show to add" onclick="openFindModal()"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <!-- Own lists only: an import writes to the signed-in member. -->
+            <button class="icon-btn hidden" id="pasteListBtn" title="Paste a list" aria-label="Paste a list" onclick="openImport(currentTab)"><svg class="ic"><use href="#i-clipboard"/></svg></button>
             <button class="btn-nav-text" id="loginBtn" title="Log in to edit your shows" onclick="login()">Log in</button>
             <button class="icon-btn hidden" id="logoutBtn" title="Account" aria-label="Account" onclick="accountTapped(event)"><svg class="ic"><use href="#i-person"/></svg></button>
           </div>
@@ -2147,6 +2153,13 @@
       if (new URLSearchParams(location.search).has('import')) {
         checkAuth().then(() => { if (authMember) openImport('watching'); });
       }
+      // The search button on a shell page's titlebar lands here: Find a
+      // Show is one modal, owned by this page (iOS: the Search tab is
+      // reachable from every screen).
+      if (new URLSearchParams(location.search).has('find')) {
+        history.replaceState(null, '', '/?home');
+        checkAuth().then(() => openFindModal());
+      }
       if (new URLSearchParams(location.search).has('passkeys')) {
         checkAuth().then(() => { if (authMember) openPasskeys(); });
       }
@@ -2411,7 +2424,7 @@
           memberName = 'Shows';
           owners = 'the owners';
         }
-        renderSideMembers(data.members || []);
+        sideRoster = data.members || [];
       } catch (e) {
         memberName = 'Shows';
         owners = 'the owners';
@@ -2439,6 +2452,17 @@
       }
 
       checkAuth().then(() => {
+        // An admin following a link to someone else from outside the site
+        // (the signup notification email) lands on that member's admin
+        // card, not their lists — iOS HomeView does the same with the
+        // universal link. Browsing within the site still opens the lists,
+        // and your own slug is always just your page.
+        if (isAdminSession && authMember && authMember !== memberSlug && cameFromOutside()
+            && sideRoster.some(m => m.slug === memberSlug)) {
+          location.replace('/members?member=' + encodeURIComponent(memberSlug));
+          return;
+        }
+        renderSideMembers(sideRoster);
         // Enrichment + URL sync mutate the DB, so they're gated to logged-in members only.
         if (!authMember) return;
         fetch('/api/enrich', {
@@ -2498,6 +2522,8 @@
       const el = document.getElementById('sideListsHeader');
       if (!el || !memberSlug) return;
       const mine = !!(authMember && authMember === memberSlug);
+      const paste = document.getElementById('pasteListBtn');
+      if (paste) paste.classList.toggle('hidden', !mine);
       el.textContent = mine
         ? 'My Shows'
         : (memberLabel ? `${memberLabel}'s Shows` : 'Shows');
@@ -2511,11 +2537,28 @@
       }
     }
 
-    function renderSideMembers(members) {
+    // People, not the club: the sidebar roster is you plus the members you
+    // share a private group with, as on the iPad ("Your groups",
+    // IPadHomeView). Hidden logged out and when you're in no group — the
+    // whole-club roster isn't a list anyone should be browsing from here.
+    var sideRoster = [];
+    function cameFromOutside() {
+      try { return !document.referrer || new URL(document.referrer).origin !== location.origin; }
+      catch (e) { return true; }
+    }
+    async function renderSideMembers(members) {
       const list = document.getElementById('sideMembersList');
+      const header = document.getElementById('sideMembersHeader');
       if (!list) return;
+      await loadGroupMates();
+      const mateSlugs = new Set((groupMates || []).map(m => m.slug));
+      const visible = authMember && mateSlugs.size
+        ? members.filter(m => m.slug === authMember || mateSlugs.has(m.slug))
+        : [];
+      list.classList.toggle('hidden', !visible.length);
+      if (header) header.classList.toggle('hidden', !visible.length);
       // Most recently active first — the iPad sidebar's roster order.
-      const sorted = members.slice().sort((a, b) => {
+      const sorted = visible.slice().sort((a, b) => {
         const la = a.last_activity_at || '', lb = b.last_activity_at || '';
         if (la !== lb) return lb.localeCompare(la);
         return memberActiveCount(b) - memberActiveCount(a);
@@ -2667,6 +2710,7 @@
       }
     }
 
+    var isAdminSession = false;
     async function checkAuth() {
       try {
         const res = await fetch('/auth/check', { headers: clientPlatformHeader() });
@@ -2686,6 +2730,7 @@
           // Surface the Admin rows in the Home list and sidebar only
           // when this session belongs to the operator. /auth/check sets
           // is_admin server-side, so we don't have to hardcode the slug here.
+          isAdminSession = !!data.is_admin;
           if (data.is_admin) {
             document.querySelectorAll('.side-admin-reporting, .side-admin-members, .side-admin-cleanup, .side-admin-vibe').forEach(el => el.classList.remove('hidden'));
           }
