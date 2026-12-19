@@ -451,5 +451,55 @@ console.log('\nVibe usage counts people, names them, and leaves out the demo acc
   check('and says when counting began', typeof v.since === 'string' && v.since.length === 10, JSON.stringify(v.since));
 }
 
+console.log('\nGroups: people in groups, recent joins, per group — demo left out, no shows');
+{
+  const env = makeEnv();
+  env.DEMO_LOGIN_EMAIL = 'demo@example.com';
+  addMember(env, 'patrick', 'Patrick Turner', { admin: true });
+  for (const [slug, name] of [['amy', 'Amy A'], ['jo', 'Jo J'], ['kim', 'Kim K'], ['lone', 'Lone L'], ['demo', 'Demo Account']]) addMember(env, slug, name);
+  const db = env._db;
+  db.prepare("INSERT INTO member_emails (member_slug, email) VALUES ('demo', 'demo@example.com')").run();
+  const group = (name) => {
+    db.prepare("INSERT INTO groups (name, creator_slug) VALUES (?, 'patrick')").run(name);
+    return Number(db.prepare('SELECT MAX(id) AS id FROM groups').get().id);
+  };
+  const join = (gid, slug, ago) => db.prepare(
+    "INSERT INTO group_members (group_id, member_slug, joined_at) VALUES (?, ?, datetime('now', ?))"
+  ).run(gid, slug, ago);
+  const village = group('The Village');
+  const squad = group('The Squad');
+  const solo = group('Solo');
+  join(village, 'patrick', '-90 days');
+  join(village, 'amy', '-2 hours');     // today
+  join(village, 'jo', '-3 days');       // this week
+  join(village, 'kim', '-20 days');     // this month
+  join(village, 'demo', '-1 hours');    // App Review — on no number
+  join(squad, 'amy', '-40 days');
+  join(squad, 'jo', '-10 days');
+  join(solo, 'lone', '-200 days');
+  // A show in a group-mate's library must not leak into the report.
+  db.prepare("INSERT INTO shows (title, list, member_slug, archived) VALUES ('Secret Show', 'watching', 'amy', 0)").run();
+
+  const memberCookie = addSession(env, { slug: 'amy', platform: 'iphone' });
+  check('a member cannot read groups', (await call(env, memberCookie)).status === 403);
+  const res = await call(env, addSession(env, { slug: 'patrick', platform: 'iphone' }));
+  const raw = await res.text();
+  const g = JSON.parse(raw).groups;
+  check('people counts each person once across groups', g.people === 5, JSON.stringify(g));
+  check('every group is counted, sizes 2+ separately', g.groups === 3 && g.with_two_plus === 2, JSON.stringify(g));
+  check('members excludes the demo account', g.members === 5, JSON.stringify(g));
+  check('new people per window are distinct people, nested windows',
+    g.new_people.day === 1 && g.new_people.week === 2 && g.new_people.month === 3 && g.new_people.all_time === 5,
+    JSON.stringify(g.new_people));
+  const names = g.by_group.map(r => `${r.name}:${r.members}`).join();
+  check('by group, most members first, demo not counted', names === 'The Village:4,The Squad:2,Solo:1', names);
+  const v = g.by_group.find(r => r.name === 'The Village');
+  check('a group row carries its own day / week / month joins', v.day === 1 && v.week === 2 && v.month === 3, JSON.stringify(v));
+  const sq = g.by_group.find(r => r.name === 'The Squad');
+  check('a join counts in the group it was to', sq.day === 0 && sq.week === 0 && sq.month === 1, JSON.stringify(sq));
+  check('nothing about a group\'s shows or rosters reaches the report',
+    !raw.includes('Secret Show') && !g.by_group.some(r => 'roster' in r || 'slugs' in r));
+}
+
 console.log(`\n${failed ? 'FAIL' : 'PASS'} — ${passed} passed, ${failed} failed\n`);
 process.exit(failed ? 1 : 0);

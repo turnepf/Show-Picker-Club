@@ -41,6 +41,42 @@ struct ReportingView: View {
                 if let rs = r.ratingsSubmitted {
                     Section("Ratings submitted") { windowRows(rs) }
                 }
+                // Private groups: who's in one and who joined lately, then
+                // the same per group. Names and sizes only — a group's shows
+                // never reach this screen.
+                if let g = r.groups {
+                    Section {
+                        metric("People in groups", g.people)
+                        metric("Share of members", g.sharePercent, suffix: "%")
+                        metric("Groups", g.groups)
+                        metric("With 2+ members", g.withTwoPlus)
+                    } header: {
+                        Text("Groups")
+                    } footer: {
+                        Text("People, not memberships: someone in two groups counts once here.")
+                    }
+                    Section("New in groups") { windowRows(g.newPeople) }
+                    Section {
+                        if g.byGroup.isEmpty {
+                            Text("No groups yet.").foregroundStyle(.secondary)
+                        }
+                        ForEach(g.byGroup) { row in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.name)
+                                    Text("New: \(row.day) today · \(row.week) this week · \(row.month) this month")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("\(row.members)").foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                    } header: {
+                        Text("By group")
+                    } footer: {
+                        Text("Members in each group, most first. New is people who joined that group in the last 1, 7 and 30 days — a group's creator joins it when they make it.")
+                    }
+                }
                 // Who has connected an AI app through the MCP server — the
                 // named companion to the "AI apps (MCP)" platform row.
                 if let conns = r.mcpConnections {
@@ -223,11 +259,11 @@ struct ReportingView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func metric(_ label: String, _ value: Int) -> some View {
+    private func metric(_ label: String, _ value: Int, suffix: String = "") -> some View {
         HStack {
             Text(label)
             Spacer()
-            Text("\(value)").foregroundStyle(.secondary).monospacedDigit()
+            Text("\(value)\(suffix)").foregroundStyle(.secondary).monospacedDigit()
         }
     }
 
