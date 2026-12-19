@@ -435,6 +435,8 @@ const DETAIL_CHIP_COLORS = {
  * Options:
  *   actors:      [{ name, imdb_id, character }] cast, in billing order
  *   groupWatchers: [{ slug, name }] group-mates with it on Watching
+ *   groupListed: [{ slug, name, list }] group-mates with it on Watching,
+ *                Awaiting or Loved — the Watching With "Others who have it"
  *   creators:    [{ name, imdb_id }] the creator/director credit as people
  *   loggedIn:    boolean — gates the My Lists card
  *   myCopy:      my own row for this title (active or archived), or null
@@ -450,7 +452,7 @@ function renderShowDetailBody(show, options = {}) {
   const {
     actors = [], loggedIn = false, myCopy = null, ratings = null,
     listLabels = DETAIL_LIST_LABELS, allLists = DETAIL_ALL_LISTS, showActions = false,
-    groupWatchers = [], creators = [], groups = [],
+    groupWatchers = [], groupListed = [], creators = [], groups = [],
   } = options || {};
   if (!show) return '';
 
@@ -632,7 +634,7 @@ function renderShowDetailBody(show, options = {}) {
       memberInner += detailRow('Added by', escapeHtml(myCopy.added_by_member.name));
     }
     if (!editable && myCopy && myCopy.notes) memberInner += `<div class="detail-prose"><strong>Notes:</strong> ${escapeHtml(myCopy.notes)}</div>`;
-    if (editable) memberInner += detailMemoEditorsHtml(myCopy);
+    if (editable) memberInner += detailMemoEditorsHtml(myCopy, groupListed);
     // Put this show on a group's Watch Next board. It recommends MY copy, so
     // it shows only when the title is on one of my lists and I'm in a group.
     if (myCopy && !myCopy.archived && groups.length) {
@@ -705,6 +707,16 @@ let detailMemoMates = null;       // [{slug, name, groups}] once fetched
 let detailMemoSelected = new Set();
 let detailMemoQueue = Promise.resolve();
 let detailMemoInflight = null;    // {id, notes, watching_with} while saving
+let detailMemoListed = [];        // [{slug, name, list}] group-mates who have this title
+
+// "Others who have it: Alex (Watching), Sam (Loved)" — the group-mates you
+// could talk to about this show. Watching, Awaiting and Loved only, from
+// GET /api/shows/:id's group_listed. Same wording as iOS.
+function detailMemoListedLine(listed) {
+  if (!listed || !listed.length) return '';
+  const names = listed.map(p => `${p.name} (${DETAIL_LIST_LABELS[p.list] || p.list})`);
+  return `Others who have it: ${names.join(', ')}`;
+}
 
 // The composed watching_with minus the linked names = what the member typed.
 // Mirror of composeWatchingWith() in functions/_shared/watchers.js.
@@ -724,8 +736,10 @@ function detailMemoSavedFree(copy) {
     : (copy.watching_with || '');
 }
 
-function detailMemoEditorsHtml(copy) {
+function detailMemoEditorsHtml(copy, listed = []) {
   detailMemoCopy = copy;
+  detailMemoListed = listed || [];
+  const listedLine = detailMemoListedLine(detailMemoListed);
   detailMemoSelected = new Set((copy.watchers || []).map(w => w.slug));
   // A save still landing for this row wins over the copy we were handed —
   // a list move re-renders from a re-fetch that may predate it.
@@ -738,6 +752,7 @@ function detailMemoEditorsHtml(copy) {
   if (detailMemoMates === null) detailMemoLoadMates();
   return `<div class="detail-memo">
       <label class="detail-memo-label" for="detailMemoWatching">Watching with</label>
+      ${listedLine ? `<div class="detail-memo-listed">${escapeHtml(listedLine)}</div>` : ''}
       <div class="detail-memo-chips hidden" id="detailMemoChips"></div>
       <input type="text" class="detail-memo-input" id="detailMemoWatching" autocomplete="off"
         value="${escapeHtml(free)}" placeholder="Who are you watching with?"
@@ -771,6 +786,10 @@ function detailMemoRenderChips() {
   for (const w of detailMemoCopy.watchers || []) {
     if (!mates.some(m => m.slug === w.slug)) mates.push({ slug: w.slug, name: w.name });
   }
+  // People who already have the title lead the chips — they're the ones
+  // most likely to be watching it with you. Stable otherwise.
+  const has = new Set(detailMemoListed.map(p => p.slug));
+  mates.sort((a, b) => (has.has(b.slug) ? 1 : 0) - (has.has(a.slug) ? 1 : 0));
   if (!mates.length) { box.classList.add('hidden'); hint.classList.add('hidden'); return; }
   box.innerHTML = mates.map(m => {
     const on = detailMemoSelected.has(m.slug);

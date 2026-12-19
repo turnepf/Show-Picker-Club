@@ -46,25 +46,37 @@ const PUBLIC_SHOW_FIELDS = [
 ];
 
 // Other members of the viewer's groups who have this same title on their
-// Watching list. Group-scoped by design: only people the viewer already
-// shares a group with are named, and only ever their first name — nothing
-// about a stranger's library leaks. The viewer and the row's owner are both
-// left out (the viewer knows their own lists, and the owner's list is
-// already on screen).
+// Watching, Awaiting or Loved list — people the viewer could talk to about
+// it. Group-scoped by design: only people the viewer already shares a group
+// with are named, and only ever their first name — nothing about a
+// stranger's library leaks. Next Up is left out: wanting to watch something
+// isn't having seen it.
+//
+// Two answers come out of the one read:
+//   group_watchers — the "Also watching" row: Watching only, and without the
+//     row's owner (their list is already on screen). Unchanged in shape so
+//     installed apps keep reading it as they always have.
+//   group_listed — the Watching With picker's "Also has it" line: all three
+//     lists, `{ slug, name, list }`, the viewer the only one left out (the
+//     owner of a group-mate's copy has it too, so they count).
+// A member holding two copies is named once, under the list furthest along
+// in the order Watching, Awaiting, Loved.
 //
 // Titles are matched the way the rest of the app matches copies across
 // members (_shared/same-show.js): by TMDB entry when both rows have one, else
-// case-insensitively by title. Returns [] for a logged-out visitor or a member in no groups.
+// case-insensitively by title. Both are [] for a logged-out visitor or a
+// member in no groups.
+const TALKABLE_LISTS = ['watching', 'waiting', 'recommending'];
+
 async function groupWatchers(env, show, viewerSlug) {
-  if (!viewerSlug) return [];
+  if (!viewerSlug) return { group_watchers: [], group_listed: [] };
   const match = sameShowWhere('s', show);
   const { results } = await env.DB.prepare(
-    `SELECT DISTINCT m.slug, m.first_name, m.name
+    `SELECT DISTINCT m.slug, m.first_name, m.name, s.list
        FROM shows_v s
        INNER JOIN members m ON m.slug = s.member_slug
       WHERE s.archived = 0
-        AND s.list = 'watching'
-        AND s.member_slug != ?
+        AND s.list IN ('watching', 'waiting', 'recommending')
         AND s.member_slug != ?
         AND s.member_slug IN (
           SELECT gm.member_slug FROM group_members gm
@@ -72,11 +84,23 @@ async function groupWatchers(env, show, viewerSlug) {
         )
         AND ${match.sql}
       ORDER BY m.first_name, m.name`
-  ).bind(viewerSlug, show.member_slug, viewerSlug, ...match.binds).all();
-  return (results || []).map((m) => ({
-    slug: m.slug,
-    name: m.first_name || (m.name || '').split(' ')[0] || m.slug,
-  }));
+  ).bind(viewerSlug, viewerSlug, ...match.binds).all();
+  const bySlug = new Map();
+  for (const m of results || []) {
+    const name = m.first_name || (m.name || '').split(' ')[0] || m.slug;
+    const prev = bySlug.get(m.slug);
+    if (!prev) bySlug.set(m.slug, { slug: m.slug, name, lists: new Set([m.list]) });
+    else prev.lists.add(m.list);
+  }
+  const people = [...bySlug.values()];
+  return {
+    group_watchers: people
+      .filter((p) => p.lists.has('watching') && p.slug !== show.member_slug)
+      .map(({ slug, name }) => ({ slug, name })),
+    group_listed: people.map(({ slug, name, lists }) => ({
+      slug, name, list: TALKABLE_LISTS.find((l) => lists.has(l)),
+    })),
+  };
 }
 
 export async function onRequestGet(context) {
@@ -110,7 +134,7 @@ export async function onRequestGet(context) {
   }
 
   // Who else in the viewer's groups is watching this — session only.
-  const group_watchers = await groupWatchers(env, show, session ? session.member_slug : null);
+  const { group_watchers, group_listed } = await groupWatchers(env, show, session ? session.member_slug : null);
 
   // Full row (notes, watching_with, recommended_by, added_by) is for the
   // show's owner only. Other members get catalog fields plus enough context
@@ -127,7 +151,7 @@ export async function onRequestGet(context) {
     // Watching With tag put it here.
     show.watchers = await watchersForShow(env, show.id);
     await attachAddedByMembers(env, [show], session.member_slug);
-    return new Response(JSON.stringify({ show, ratings, group_watchers, creators }), { headers: corsHeaders() });
+    return new Response(JSON.stringify({ show, ratings, group_watchers, group_listed, creators }), { headers: corsHeaders() });
   }
   const redacted = {};
   for (const k of PUBLIC_SHOW_FIELDS) if (k in show) redacted[k] = show[k];
@@ -141,7 +165,7 @@ export async function onRequestGet(context) {
   if (session) {
     redacted.member_slug = show.member_slug;
   }
-  return new Response(JSON.stringify({ show: redacted, ratings, group_watchers, creators }), { headers: corsHeaders() });
+  return new Response(JSON.stringify({ show: redacted, ratings, group_watchers, group_listed, creators }), { headers: corsHeaders() });
 }
 
 // The member's own memos: owner-only text that no catalog lookup feeds or

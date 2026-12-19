@@ -661,20 +661,25 @@ public struct ShowResponse: Codable, Sendable {
     // list — a sibling of `show` too, and empty unless the viewer is in a
     // group with someone who's watching it.
     public let groupWatchers: [GroupWatcher]?
+    // Other members of MY groups with this title on Watching, Awaiting or
+    // Loved — the "Others who have it" line under Watching With, so you can
+    // see who to talk to about it. Nil from a server that predates it.
+    public let groupListed: [GroupListedMate]?
 
     // Explicit public init — the synthesized memberwise init is only
     // internal even though the struct is public, so other modules (the
     // apps' offline-cache fallbacks) couldn't construct one without this.
     public init(show: Show, ratings: RatingsSummary? = nil, groupWatchers: [GroupWatcher]? = nil,
-                creators: [Credit]? = nil) {
+                groupListed: [GroupListedMate]? = nil, creators: [Credit]? = nil) {
         self.show = show
         self.ratings = ratings
         self.groupWatchers = groupWatchers
+        self.groupListed = groupListed
         self.creators = creators
     }
 
     enum CodingKeys: String, CodingKey {
-        case show, ratings, creators, groupWatchers = "group_watchers"
+        case show, ratings, creators, groupWatchers = "group_watchers", groupListed = "group_listed"
     }
 }
 
@@ -715,6 +720,32 @@ public struct GroupWatcher: Codable, Identifiable, Hashable, Sendable {
         self.name = name
     }
 }
+
+// One fellow group member who has a title on Watching, Awaiting or Loved,
+// and which of those (the furthest along when they hold more than one).
+// `list` is the raw key the server stores — `watching`, `waiting`,
+// `recommending` — so a value this build doesn't know still decodes.
+public struct GroupListedMate: Codable, Identifiable, Hashable, Sendable {
+    public let slug: String
+    public let name: String
+    public let list: String
+
+    public var id: String { slug }
+
+    public init(slug: String, name: String, list: String) {
+        self.slug = slug
+        self.name = name
+        self.list = list
+    }
+
+    // "Alex (Watching)" — the list's display name, or the bare name for a
+    // list key this build doesn't know.
+    public var label: String {
+        guard let l = ShowList(rawValue: list) else { return name }
+        return "\(name) (\(l.title))"
+    }
+}
+
 public struct ActorsResponse: Codable, Sendable { public let actors: [Actor] }
 
 public struct Group: Codable, Identifiable, Hashable, Sendable {

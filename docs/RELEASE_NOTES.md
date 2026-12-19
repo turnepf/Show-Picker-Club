@@ -45,7 +45,11 @@ the Prime Video home screen, for titles where we have a direct link to them.
 
 ## Unreleased — the update after 1.9.1
 
-Nothing yet.
+iPhone, iPad and Mac:
+
+```
+Under Watching With on a show, you'll now see which people in your groups already have it on Watching, Awaiting or Loved — so you know who to talk to about it. They're first in the list of people you can pick, too.
+```
 
 ---
 

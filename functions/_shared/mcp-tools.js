@@ -348,6 +348,8 @@ export const TOOLS = [
         is_yours: data.show.member_slug === ctx.session.member_slug,
         ratings: data.ratings || undefined,
         group_mates_also_watching: (data.group_watchers || []).map((w) => w.name),
+        // Group-mates with it on Watching, Awaiting or Loved — who to talk to about it.
+        group_mates_with_it: (data.group_listed || []).map((w) => ({ name: w.name, list: w.list })),
       };
     },
   },
