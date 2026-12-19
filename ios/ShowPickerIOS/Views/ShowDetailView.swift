@@ -30,6 +30,7 @@ struct ShowDetailView: View {
     // Fellow group members with this title on their Watching list. Empty
     // unless I'm in a group with someone who's watching it.
     @State private var groupWatchers: [GroupWatcher] = []
+    @State private var groupListed: [GroupListedMate] = []
     // My groups, for "Recommend to group" — the button only renders once
     // there's a group to recommend to.
     @State private var myGroups: [ShowPickerCore.Group] = []
@@ -545,13 +546,18 @@ struct ShowDetailView: View {
     @ViewBuilder private func memoEditors() -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Watching with").font(.caption).foregroundStyle(.secondary)
+            // Group-mates who already have it — who to talk to about it.
+            if !groupListed.isEmpty {
+                Text("Others who have it: " + groupListed.map(\.label).joined(separator: ", "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             // Group-mates as chips. A tap saves straight away (there's no
             // field to leave) and puts the show on their list too — the one
             // cross-member write, scoped to people I share a group with.
             if !groupMates.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(groupMates) { mate in
+                        ForEach(orderedGroupMates) { mate in
                             Button { toggleWatcher(mate.slug) } label: {
                                 watcherChip(mate.name, selected: selectedWatchers.contains(mate.slug))
                             }
@@ -577,6 +583,13 @@ struct ShowDetailView: View {
                 .focused($memoFocus, equals: .notes)
         }
         .padding(.vertical, 2)
+    }
+
+    // People who already have the title lead the chips — the likeliest to be
+    // watching it with you. Otherwise the order /api/group-members gave.
+    private var orderedGroupMates: [GroupMate] {
+        let has = Set(groupListed.map(\.slug))
+        return groupMates.filter { has.contains($0.slug) } + groupMates.filter { !has.contains($0.slug) }
     }
 
     private func watcherChip(_ name: String, selected: Bool) -> some View {
@@ -826,6 +839,7 @@ struct ShowDetailView: View {
                 show = r.show
                 ratings = r.ratings
                 groupWatchers = r.groupWatchers ?? []
+                groupListed = r.groupListed ?? []
                 creators = r.creators ?? []
             }
             cast = (try? await API.actors(showId: id)) ?? []

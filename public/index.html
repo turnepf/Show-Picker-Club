@@ -4698,6 +4698,7 @@
     let detailFromDeepLink = false;
     // From GET /api/shows/:id, kept for reRenderDetail() like detailRatings.
     let detailGroupWatchers = [];
+    let detailGroupListed = [];
     let detailCreators = [];
     const ALL_LISTS = ['watching', 'waiting', 'recommending', 'next'];
 
@@ -4722,6 +4723,7 @@
       let show = (typeof shows !== 'undefined' && shows.find) ? shows.find(s => s.id === id) : null;
       let ratings = null;
       detailGroupWatchers = [];
+      detailGroupListed = [];
       detailCreators = [];
       try {
         const res = await fetch('/api/shows/' + id);
@@ -4730,6 +4732,7 @@
           if (d.show) show = d.show;
           ratings = d.ratings || null;
           detailGroupWatchers = d.group_watchers || [];
+          detailGroupListed = d.group_listed || [];
           detailCreators = d.creators || [];
         }
       } catch {}
@@ -4801,6 +4804,7 @@
         allLists: ALL_LISTS,
         showActions: true,
         groupWatchers: detailGroupWatchers,
+        groupListed: detailGroupListed,
         creators: detailCreators,
         groups: window.__recommendGroups || [],
       });

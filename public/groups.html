@@ -490,6 +490,7 @@
     //   ownerName } — rides along on GET /api/shows/:id.
     let detailRatings = null;
     let detailGroupWatchers = [];
+    let detailGroupListed = [];
     let detailCreators = [];
 
     const ALL_LISTS = ['watching', 'waiting', 'recommending', 'next'];
@@ -929,6 +930,7 @@
       detailActors = [];
       detailRatings = null;
       detailGroupWatchers = [];
+      detailGroupListed = [];
       detailCreators = [];
 
       try {
@@ -938,6 +940,7 @@
           detailShow = data.show;
           detailRatings = data.ratings || null;
           detailGroupWatchers = data.group_watchers || [];
+          detailGroupListed = data.group_listed || [];
           detailCreators = data.creators || [];
         }
         if (!detailShow) return;
@@ -997,6 +1000,7 @@
         listLabels: LIST_LABELS,
         allLists: ALL_LISTS,
         groupWatchers: detailGroupWatchers,
+        groupListed: detailGroupListed,
         creators: detailCreators,
         groups: window.__recommendGroups || [],
       });

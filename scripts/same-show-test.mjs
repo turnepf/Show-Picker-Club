@@ -227,6 +227,53 @@ console.log('copyForMember, recommendations, also watching, group trending');
   check('B\'s card doesn\'t borrow A\'s poster', cardB && !cardB.poster_url, cardB ? cardB.poster_url : 'no B card');
 }
 
+// ---- Watching With's "Others who have it": group_listed ----
+
+console.log('group_listed: group-mates with it on Watching, Awaiting or Loved');
+{
+  const env = makeEnv();
+  const pat = addMember(env, 'pat');
+  for (const m of ['amy', 'jo', 'kim', 'lee', 'max', 'out']) addMember(env, m);
+  addGroup(env, ['pat', 'amy', 'jo', 'kim', 'lee', 'max']);
+  addGroup(env, ['out']);
+  const patA = addShow(env, { slug: 'pat', tmdbId: A, list: 'watching' });
+  addShow(env, { slug: 'amy', tmdbId: A, list: 'watching' });
+  addShow(env, { slug: 'jo', tmdbId: A, list: 'waiting' });
+  addShow(env, { slug: 'kim', tmdbId: A, list: 'recommending' });
+  addShow(env, { slug: 'lee', tmdbId: A, list: 'next' });              // wants to, hasn't
+  addShow(env, { slug: 'max', tmdbId: A, list: 'watching', archived: 1 });
+  addShow(env, { slug: 'max', tmdbId: B, list: 'watching' });          // a different film
+  addShow(env, { slug: 'out', tmdbId: A, list: 'watching' });          // not a group-mate
+  // Kim holds two copies: named once, under the list furthest along.
+  addShow(env, { slug: 'kim', tmdbId: A, list: 'watching' });
+  liftCopiesIntoTitles(env._db);
+
+  const get = async (id, cookie) =>
+    (await showApi.onRequestGet(ctx(env, req(`/api/shows/${id}`, { cookie }), { id: String(id) }))).json();
+  const d = await get(patA, pat);
+  const listed = (d.group_listed || []).map((p) => `${p.slug}:${p.list}`).join();
+  check('names Watching, Awaiting and Loved group-mates, once each, viewer left out',
+    listed === 'amy:watching,jo:waiting,kim:watching', listed);
+  check('carries a first name for each', (d.group_listed || []).every((p) => p.name === p.slug));
+  const watchers = (d.group_watchers || []).map((p) => p.slug).join();
+  check('Also watching keeps its shape: Watching only, no list field',
+    watchers === 'amy,kim' && (d.group_watchers || []).every((p) => !('list' in p)), JSON.stringify(d.group_watchers));
+
+  // Opened on amy's copy: amy is the owner. Also watching leaves her out
+  // (her list is on screen), but she still has it, so group_listed names her.
+  const amyA = Number(env._db.prepare("SELECT id FROM shows WHERE member_slug = 'amy'").get().id);
+  const onAmy = await get(amyA, pat);
+  check('on a group-mate\'s copy, the owner is in group_listed',
+    (onAmy.group_listed || []).some((p) => p.slug === 'amy'), JSON.stringify(onAmy.group_listed));
+  check('but not in Also watching', !(onAmy.group_watchers || []).some((p) => p.slug === 'amy'));
+  // pat is on Watching too, and is a group-mate of amy's — but pat is the viewer.
+  check('the viewer is never in it', !(onAmy.group_listed || []).some((p) => p.slug === 'pat'));
+
+  const loggedOut = await get(patA, null);
+  check('logged out gets [] for both', Array.isArray(loggedOut.group_listed) && loggedOut.group_listed.length === 0
+    && loggedOut.group_watchers.length === 0);
+}
+
 // ---- vibe: a fingerprint per show ----
 
 console.log('vibe fingerprints by show (title_traits)');
