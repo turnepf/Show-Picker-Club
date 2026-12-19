@@ -56,8 +56,9 @@ Both projects still carry 1.9.2 / 42 because the repo keeps them in lockstep.
 
 Build 41 went to review first and was withdrawn the same day, before a
 reviewer picked it up, so build 42 could carry the Groups section of the
-admin Reporting screen too. That screen is admin-only, so the What's New text
-below didn't change.
+admin Reporting screen too: how many people are in groups, who joined
+today, this week and this month, and the numbers for each group. Members
+never see admin screens, so it stays out of the What's New text below.
 
 iPhone, iPad and Mac:
 
