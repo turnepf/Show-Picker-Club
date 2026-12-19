@@ -49,7 +49,7 @@ Nothing yet.
 
 ---
 
-## 1.9.2 (build 41) — iPhone, iPad and Mac, submitting 2026-12-19
+## 1.9.2 (build 41) — iPhone, iPad and Mac, submitted to App Review 2026-12-19
 
 iPhone/iPad and Mac only: nothing changed on Apple TV, so it needs no 1.9.2.
 Both projects still carry 1.9.2 / 41 because the repo keeps them in lockstep.
