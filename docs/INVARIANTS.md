@@ -493,7 +493,13 @@ exception is bounded, and the bounds are the invariant.
   a group name and a roster of names is a smaller disclosure than that. If a
   future admin surface can't clear that bar, it doesn't get the exception.
 
-Enforcer: `scripts/admin-member-detail-test.mjs`.
+`GET /api/reporting`'s `groups` block (2026-12) sits inside the same
+exception and asks less of it: each group's name, size and recent joins, plus
+club-wide totals — no roster, no creator, nothing the group is watching. Same
+admin-only gate.
+
+Enforcers: `scripts/admin-member-detail-test.mjs`, and
+`scripts/reporting-platform-test.mjs` for the reporting block.
 
 ## 14. A list served to a client degrades to something usable, never to nothing
 

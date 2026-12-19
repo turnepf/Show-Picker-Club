@@ -68,6 +68,7 @@
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th { text-align: left; font-weight: 500; color: var(--ink-muted); padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 12px; }
     td { padding: 8px; border-bottom: 1px solid var(--border-soft); }
+    th.num { text-align: right; }
     td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
     tr:last-child td { border-bottom: none; }
 
@@ -293,6 +294,35 @@
         <div class="footer">Counts people, not taps, and leaves out the demo account. Counting started ${v.since ? escapeHtml(v.since) : 'when this shipped'} — nothing before that was recorded.</div>
       </div>`;
     }
+    // Private groups: how many people are in one, who joined lately, and the
+    // same per group. People, not memberships — someone in three groups is
+    // one person up top and a row in each of their groups. Names and sizes
+    // only; a group's shows never reach this page.
+    function groupsSection(g) {
+      if (!g) return '';
+      const share = g.members ? Math.round((g.people / g.members) * 100) : 0;
+      const rows = g.by_group || [];
+      return `<div class="section">
+        <h2>Groups</h2>
+        <div class="grid" style="margin-bottom:12px;">
+          <div class="card">
+            <h3>In groups</h3>
+            <div class="metrics">
+              <div class="metric"><div class="metric-val">${fmt(g.people)}</div><div class="metric-lbl">People (${share}%)</div></div>
+              <div class="metric"><div class="metric-val">${fmt(g.groups)}</div><div class="metric-lbl">Groups</div></div>
+              <div class="metric"><div class="metric-val">${fmt(g.with_two_plus)}</div><div class="metric-lbl">2+ members</div></div>
+            </div>
+          </div>
+          ${dwmCard('New in groups', g.new_people || {})}
+        </div>
+        ${rows.length ? `<table>
+          <thead><tr><th>Group</th><th class="num">Members</th><th class="num">Day</th><th class="num">Week</th><th class="num">Month</th></tr></thead>
+          <tbody>${rows.map(r => `<tr><td>${escapeHtml(r.name)}</td><td class="num">${fmt(r.members)}</td><td class="num">${fmt(r.day)}</td><td class="num">${fmt(r.week)}</td><td class="num">${fmt(r.month)}</td></tr>`).join('')}</tbody>
+        </table>` : '<div class="empty">No groups yet.</div>'}
+        <div class="footer">People, not memberships: someone in two groups counts once up top and once in each group's row. Day, week and month are people who joined that group in the last 1, 7 and 30 days (a group's creator joins it when they make it). The percentage is of all member accounts.</div>
+      </div>`;
+    }
+
     function enrolledSection(ev) {
       const rows = Object.entries(ev || {}).sort((a, b) => b[1] - a[1]);
       if (!rows.length) return '';
@@ -359,6 +389,8 @@
           ${windowCard('People who rated', d.rating_members)}
           ${dwmCard('Active members', d.active_members || {})}
         </div>
+
+        ${groupsSection(d.groups)}
 
         <div class="section">
           <h2>Totals</h2>

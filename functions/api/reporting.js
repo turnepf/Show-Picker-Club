@@ -69,6 +69,57 @@ export async function onRequestGet(context) {
     }
   } catch (_) { /* show_ratings not migrated yet */ }
 
+  // Private groups (migration 056): how many people are in one, and who has
+  // joined lately, club-wide and per group. People, not memberships — the
+  // dashboard's unit — so someone in three groups is one person in the
+  // headline numbers and one row in each of their three groups. "New" is a
+  // join (group_members.joined_at, written by SQLite's datetime('now') like
+  // the window bounds, so the comparison is like for like): a creator joins
+  // their own group the moment they make it. Names and sizes only — admins
+  // may read a group's membership, never its shows (INVARIANTS §13). The demo
+  // account is left out, as App Review joining a group isn't a member doing it.
+  let groups = null;
+  try {
+    const demo = (await demoMemberSlug(env)) || '';
+    const joinWindows = { day: '-1 day', week: '-7 days', month: '-30 days' };
+    const headline = await env.DB.prepare(
+      `SELECT
+         (SELECT COUNT(DISTINCT member_slug) FROM group_members WHERE member_slug != ?1) AS people,
+         (SELECT COUNT(*) FROM groups) AS groups,
+         (SELECT COUNT(*) FROM (SELECT group_id FROM group_members WHERE member_slug != ?1
+                                 GROUP BY group_id HAVING COUNT(*) >= 2)) AS with_two_plus,
+         (SELECT COUNT(*) FROM members WHERE slug != ?1) AS members`
+    ).bind(demo).first();
+    const newPeople = {};
+    for (const [label, since] of Object.entries(joinWindows)) {
+      newPeople[label] = await countOver(env,
+        `SELECT COUNT(DISTINCT member_slug) as cnt FROM group_members
+          WHERE member_slug != ? AND joined_at >= datetime('now', ?)`, demo, since);
+    }
+    newPeople.all_time = headline.people;
+    const { results } = await env.DB.prepare(
+      `SELECT g.id, g.name,
+              COUNT(gm.member_slug) AS members,
+              COALESCE(SUM(gm.joined_at >= datetime('now', '-1 day')), 0) AS day,
+              COALESCE(SUM(gm.joined_at >= datetime('now', '-7 days')), 0) AS week,
+              COALESCE(SUM(gm.joined_at >= datetime('now', '-30 days')), 0) AS month
+         FROM groups g
+         LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.member_slug != ?1
+        GROUP BY g.id
+        ORDER BY members DESC, g.name COLLATE NOCASE`
+    ).bind(demo).all();
+    groups = {
+      people: headline.people,
+      groups: headline.groups,
+      with_two_plus: headline.with_two_plus,
+      members: headline.members,
+      new_people: newPeople,
+      by_group: (results || []).map(r => ({
+        id: r.id, name: r.name, members: r.members, day: r.day, week: r.week, month: r.month,
+      })),
+    };
+  } catch (_) { /* groups not migrated yet */ }
+
   // Distinct titles with at least one rating (all-time), for the Totals card.
   let ratingsTitles = 0;
   try {
@@ -371,6 +422,7 @@ export async function onRequestGet(context) {
     rating_members: ratingMembers,
     ratings_submitted: ratingsSubmitted,
     ratings_titles: ratingsTitles,
+    groups,
     active_members: activeMembers,
     active_by_platform: activeByPlatform,
     signin_methods: signinMethods,

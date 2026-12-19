@@ -295,6 +295,9 @@ struct Reporting: Codable {
     // reporting" was.
     let ratingsSubmitted: ReportWindow?
     let ratingsTitles: Int?
+    // Private groups: who's in one, who joined lately, and per group. Nil
+    // against an older server.
+    let groups: GroupsReport?
     let activeMembers: ActiveWindow
     let activeByPlatform: PlatformWindows?
     // Sessions minted per auth method (week/month/quarter), and how every
@@ -324,6 +327,7 @@ struct Reporting: Codable {
         case ratingMembers = "rating_members"
         case ratingsSubmitted = "ratings_submitted"
         case ratingsTitles = "ratings_titles"
+        case groups
         case activeMembers = "active_members"
         case activeByPlatform = "active_by_platform"
         case signinMethods = "signin_methods"
@@ -425,6 +429,38 @@ struct CalendarUsage: Codable {
 struct LoginStats: Codable {
     let ever: Int?
     let never: Int?
+}
+
+// The Groups section of Reporting. People, not memberships: someone in two
+// groups is one of `people` and a row in each group. `newPeople` is people
+// who joined any group in the window; each group's day/week/month is people
+// who joined that group.
+struct GroupsReport: Codable {
+    let people: Int
+    let groups: Int
+    let withTwoPlus: Int
+    let members: Int
+    let newPeople: ReportWindow
+    let byGroup: [GroupReportRow]
+
+    // Share of member accounts in at least one group, as a whole percent.
+    var sharePercent: Int { members > 0 ? Int((Double(people) / Double(members) * 100).rounded()) : 0 }
+
+    enum CodingKeys: String, CodingKey {
+        case people, groups, members
+        case withTwoPlus = "with_two_plus"
+        case newPeople = "new_people"
+        case byGroup = "by_group"
+    }
+}
+
+struct GroupReportRow: Codable, Identifiable {
+    let id: Int
+    let name: String
+    let members: Int
+    let day: Int
+    let week: Int
+    let month: Int
 }
 
 struct ReportWindow: Codable {

@@ -646,6 +646,7 @@ A small operator dashboard:
 - **DAU / WAU / MAU** — distinct sessions that have pinged within each window (1 / 7 / 30 days).
 - **New, edited, archived counts** — per show, in day/week/month/all-time windows.
 - **People who rated** — distinct members who submitted a rating (new or changed), in the same day/week/month/all-time windows as the show counts above.
+- **Groups** (2026-12, after Ratings submitted on iPhone/iPad/Mac, after the top cards on the web) — people in at least one private group and their share of all member accounts, how many groups there are and how many have 2+ members, people who joined a group today / this week / this month, and a by-group table: each group's member count and its own day / week / month joins, largest first. People, not memberships: someone in two groups counts once in the totals and once in each group's row. A group's creator counts as a join the day they made it. The demo account is left out. Names and sizes only, no roster and nothing a group watches ([`INVARIANTS.md` §13](INVARIANTS.md#13-a-groups-membership-is-legible-to-admins-its-content-never-is)).
 - **Totals** — members, active shows, archived shows, shows per list, ratings submitted, titles rated.
 - **Top networks** and **top shared titles** across the club.
 
