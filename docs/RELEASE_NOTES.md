@@ -49,7 +49,7 @@ Nothing yet.
 
 ---
 
-## 1.9.2 (build 42) — iPhone, iPad and Mac, submitted to App Review 2026-12-19
+## 1.9.2 (build 42) — iPhone, iPad and Mac: iPhone/iPad released (approved and live 2026-12-20), Mac still in App Review
 
 iPhone/iPad and Mac only: nothing changed on Apple TV, so it needs no 1.9.2.
 Both projects still carry 1.9.2 / 42 because the repo keeps them in lockstep.
