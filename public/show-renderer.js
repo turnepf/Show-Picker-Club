@@ -791,9 +791,15 @@ function detailMemoRenderChips() {
   const has = new Set(detailMemoListed.map(p => p.slug));
   mates.sort((a, b) => (has.has(b.slug) ? 1 : 0) - (has.has(a.slug) ? 1 : 0));
   if (!mates.length) { box.classList.add('hidden'); hint.classList.add('hidden'); return; }
+  // Filled means they're watching it, or I've named them; the check is only
+  // for the ones I've named. Being filled is display only: nothing is linked
+  // or saved until a tap, so opening a card never writes to anyone's list.
+  const watching = new Set(detailMemoListed.filter(p => p.list === 'watching').map(p => p.slug));
   box.innerHTML = mates.map(m => {
     const on = detailMemoSelected.has(m.slug);
-    return `<button type="button" class="detail-memo-chip${on ? ' selected' : ''}" data-slug="${escapeHtml(m.slug)}" aria-pressed="${on}">${on ? '✓ ' : ''}${escapeHtml(m.name)}</button>`;
+    const isWatching = watching.has(m.slug);
+    const label = isWatching ? ` aria-label="${escapeHtml(m.name)}, watching it"` : '';
+    return `<button type="button" class="detail-memo-chip${on || isWatching ? ' selected' : ''}" data-slug="${escapeHtml(m.slug)}" aria-pressed="${on}"${label}>${on ? '✓ ' : ''}${escapeHtml(m.name)}</button>`;
   }).join('');
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     const slug = b.dataset.slug;
@@ -805,9 +811,12 @@ function detailMemoRenderChips() {
   if (input) input.placeholder = 'Someone else';
   // Say plainly what a tap does to the other person's library.
   const picked = mates.filter(m => detailMemoSelected.has(m.slug)).map(m => m.name);
-  hint.textContent = picked.length
+  // Only worth explaining while a chip is filled but not checked.
+  const filledOnly = mates.some(m => watching.has(m.slug) && !detailMemoSelected.has(m.slug));
+  const key = filledOnly ? 'Filled in means they’re watching it; a check means with you. ' : '';
+  hint.textContent = key + (picked.length
     ? `Also on ${picked.length > 1 ? picked.slice(0, -1).join(', ') + ' and ' + picked[picked.length - 1] : picked[0]}’s ${picked.length > 1 ? 'lists' : 'list'}. If they already had it, it stays where they put it.`
-    : 'Tap anyone you share a group with — it goes on their list too. Anyone else, just type.';
+    : 'Tap anyone you share a group with — it goes on their list too. Anyone else, just type.');
   hint.classList.remove('hidden');
 }
 
