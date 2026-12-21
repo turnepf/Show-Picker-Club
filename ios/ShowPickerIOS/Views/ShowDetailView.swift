@@ -559,7 +559,8 @@ struct ShowDetailView: View {
                     HStack(spacing: 6) {
                         ForEach(orderedGroupMates) { mate in
                             Button { toggleWatcher(mate.slug) } label: {
-                                watcherChip(mate.name, selected: selectedWatchers.contains(mate.slug))
+                                watcherChip(mate.name, linked: selectedWatchers.contains(mate.slug),
+                                            watching: watchingNow.contains(mate.slug))
                             }
                             .buttonStyle(.borderless)
                         }
@@ -592,28 +593,46 @@ struct ShowDetailView: View {
         return groupMates.filter { has.contains($0.slug) } + groupMates.filter { !has.contains($0.slug) }
     }
 
-    private func watcherChip(_ name: String, selected: Bool) -> some View {
-        HStack(spacing: 4) {
-            if selected { Image(systemName: "checkmark") }
+    // Group-mates with the title on Watching right now. Their chips come
+    // filled in without a tap. That's display only: nothing is linked or
+    // saved until I tap, so opening a card never writes to anyone's list.
+    private var watchingNow: Set<String> {
+        Set(groupListed.filter { $0.list == ShowList.watching.rawValue }.map(\.slug))
+    }
+
+    // Filled means they're watching it, or I've named them; the checkmark is
+    // only for the ones I've named.
+    private func watcherChip(_ name: String, linked: Bool, watching: Bool) -> some View {
+        let filled = linked || watching
+        return HStack(spacing: 4) {
+            if linked { Image(systemName: "checkmark") }
             Text(name)
         }
         .font(.caption).fontWeight(.semibold)
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(selected ? Color.accentColor : Color.clear)
-        .foregroundStyle(selected ? Color.white : Color.accentColor)
+        .background(filled ? Color.accentColor : Color.clear)
+        .foregroundStyle(filled ? Color.white : Color.accentColor)
         .overlay(Capsule().stroke(Color.accentColor, lineWidth: 1.5))
         .clipShape(Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(watching ? "\(name), watching it" : name)
+        .accessibilityAddTraits(linked ? .isSelected : [])
     }
 
     // Says what a tap does, because it does something to another person's
     // library and that shouldn't be a surprise after the fact.
     private var watchersHint: String {
         let names = groupMates.filter { selectedWatchers.contains($0.slug) }.map(\.name)
+        // Only worth explaining while a chip is filled but not checked.
+        let filledOnly = groupMates.contains {
+            watchingNow.contains($0.slug) && !selectedWatchers.contains($0.slug)
+        }
+        let key = filledOnly ? "Filled in means they’re watching it; a check means with you. " : ""
         guard let last = names.last else {
-            return "Tap anyone you share a group with — it goes on their list too. Anyone else, just type."
+            return key + "Tap anyone you share a group with — it goes on their list too. Anyone else, just type."
         }
         let who = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + last : last
-        return "Also on \(who)’s \(names.count > 1 ? "lists" : "list"). If they already had it, it stays where they put it."
+        return key + "Also on \(who)’s \(names.count > 1 ? "lists" : "list"). If they already had it, it stays where they put it."
     }
 
     private func toggleWatcher(_ slug: String) {
