@@ -48,7 +48,7 @@ the Prime Video home screen, for titles where we have a direct link to them.
 iPhone, iPad and Mac:
 
 ```
-Under Watching With on a show, people in your groups who are watching it now are filled in automatically. Tap a name to add a check, which means you're watching it together.
+Under Watching With on a show, people in your groups who are watching it now are already checked. No more tapping each name yourself.
 ```
 
 ---

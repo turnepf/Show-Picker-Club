@@ -709,12 +709,14 @@ let detailMemoQueue = Promise.resolve();
 let detailMemoInflight = null;    // {id, notes, watching_with} while saving
 let detailMemoListed = [];        // [{slug, name, list}] group-mates who have this title
 
-// "Others who have it: Alex (Watching), Sam (Loved)" — the group-mates you
-// could talk to about this show. Watching, Awaiting and Loved only, from
+// "Others who have it: Alex (Awaiting), Sam (Loved)" — the group-mates you
+// could talk to about this show. Awaiting and Loved only, from
 // GET /api/shows/:id's group_listed. Same wording as iOS.
 function detailMemoListedLine(listed) {
-  if (!listed || !listed.length) return '';
-  const names = listed.map(p => `${p.name} (${DETAIL_LIST_LABELS[p.list] || p.list})`);
+  // Anyone watching it is a checked chip instead, so the line skips them.
+  const others = (listed || []).filter(p => p.list !== 'watching');
+  if (!others.length) return '';
+  const names = others.map(p => `${p.name} (${DETAIL_LIST_LABELS[p.list] || p.list})`);
   return `Others who have it: ${names.join(', ')}`;
 }
 
@@ -791,18 +793,19 @@ function detailMemoRenderChips() {
   const has = new Set(detailMemoListed.map(p => p.slug));
   mates.sort((a, b) => (has.has(b.slug) ? 1 : 0) - (has.has(a.slug) ? 1 : 0));
   if (!mates.length) { box.classList.add('hidden'); hint.classList.add('hidden'); return; }
-  // Filled means they're watching it, or I've named them; the check is only
-  // for the ones I've named. Being filled is display only: nothing is linked
-  // or saved until a tap, so opening a card never writes to anyone's list.
+  // Anyone watching it comes up checked without a tap. That's display only:
+  // nothing is linked or saved, so opening a card never writes to anyone's
+  // list. Those chips don't toggle (there's nothing to turn off), but one I
+  // did name stays tappable so I can always take that back.
   const watching = new Set(detailMemoListed.filter(p => p.list === 'watching').map(p => p.slug));
   box.innerHTML = mates.map(m => {
-    const on = detailMemoSelected.has(m.slug);
-    const isWatching = watching.has(m.slug);
-    const label = isWatching ? ` aria-label="${escapeHtml(m.name)}, watching it"` : '';
-    return `<button type="button" class="detail-memo-chip${on || isWatching ? ' selected' : ''}" data-slug="${escapeHtml(m.slug)}" aria-pressed="${on}"${label}>${on ? '✓ ' : ''}${escapeHtml(m.name)}</button>`;
+    const on = detailMemoSelected.has(m.slug) || watching.has(m.slug);
+    const fixed = watching.has(m.slug) && !detailMemoSelected.has(m.slug);
+    return `<button type="button" class="detail-memo-chip${on ? ' selected' : ''}${fixed ? ' fixed' : ''}" data-slug="${escapeHtml(m.slug)}" aria-pressed="${on}"${fixed ? ' aria-disabled="true"' : ''}>${on ? '✓ ' : ''}${escapeHtml(m.name)}</button>`;
   }).join('');
   box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     const slug = b.dataset.slug;
+    if (b.classList.contains('fixed')) return;
     if (detailMemoSelected.has(slug)) detailMemoSelected.delete(slug); else detailMemoSelected.add(slug);
     detailMemoRenderChips();
     detailMemoSave();
@@ -811,12 +814,9 @@ function detailMemoRenderChips() {
   if (input) input.placeholder = 'Someone else';
   // Say plainly what a tap does to the other person's library.
   const picked = mates.filter(m => detailMemoSelected.has(m.slug)).map(m => m.name);
-  // Only worth explaining while a chip is filled but not checked.
-  const filledOnly = mates.some(m => watching.has(m.slug) && !detailMemoSelected.has(m.slug));
-  const key = filledOnly ? 'Filled in means they’re watching it; a check means with you. ' : '';
-  hint.textContent = key + (picked.length
+  hint.textContent = picked.length
     ? `Also on ${picked.length > 1 ? picked.slice(0, -1).join(', ') + ' and ' + picked[picked.length - 1] : picked[0]}’s ${picked.length > 1 ? 'lists' : 'list'}. If they already had it, it stays where they put it.`
-    : 'Tap anyone you share a group with — it goes on their list too. Anyone else, just type.');
+    : 'Tap anyone you share a group with — it goes on their list too. Anyone else, just type.';
   hint.classList.remove('hidden');
 }
 
