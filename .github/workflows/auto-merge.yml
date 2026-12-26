@@ -67,3 +67,17 @@ jobs:
       - name: Start the production deploy
         if: steps.merge.outputs.merged == 'true'
         run: gh workflow run deploy.yml --repo "$REPO" --ref main
+
+      # The repo's "delete branch on merge" setting does not act on merges made
+      # with GITHUB_TOKEN. Skipped if the branch has moved past what was merged.
+      - name: Delete the merged branch
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          tip=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null || true)
+          if [ "$tip" = "$SHA" ]; then
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH"
+          else
+            echo "$BRANCH is gone or has newer commits. Leaving it alone."
+          fi
