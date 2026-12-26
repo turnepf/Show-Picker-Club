@@ -36,6 +36,9 @@ name: PR checks
 on:
   pull_request:
     branches: [main]
+    # The first three are the defaults. ready_for_review is here so a draft that
+    # already passed is checked again when marked ready, which auto-merge.yml needs.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # A new push supersedes the old run rather than queuing behind it.
