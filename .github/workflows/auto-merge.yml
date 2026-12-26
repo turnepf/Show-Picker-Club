@@ -1,0 +1,69 @@
+name: Auto-merge
+
+# Merges a pull request into main as soon as "PR checks" passes, then starts the
+# production deploy. Nobody has to press merge. To hold a PR back, open it as a
+# draft; marking it ready runs the checks again and it merges when they pass.
+#
+# Three things here look odd and are deliberate:
+#
+#   - workflow_run, not pull_request. It always runs main's copy of this file,
+#     so a PR cannot edit the rules that merge it. This repo is public, so PRs
+#     from forks are ignored: only a branch in this repo qualifies.
+#   - The merge names the exact commit that passed. A push that lands in between
+#     makes GitHub refuse it, and the new commit's own run merges it instead.
+#   - The deploy is started by hand at the end. GitHub does not fire deploy.yml's
+#     `push` trigger for a merge made with GITHUB_TOKEN, so without that step
+#     the code would be merged and never go live.
+
+on:
+  workflow_run:
+    workflows: ["PR checks"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Merge the pull request that just passed
+        id: merge
+        run: |
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" | jq -r --arg sha "$SHA" --arg repo "$REPO" '
+            [.[] | select(.state == "open" and .draft == false and .base.ref == "main"
+              and .head.sha == $sha and .head.repo.full_name == $repo)][0].number // empty')
+          if [ -z "$pr" ]; then
+            echo "No open, non-draft PR is at $SHA. Nothing to merge."
+            exit 0
+          fi
+          # Retried because GitHub can still be working out mergeability.
+          for attempt in 1 2 3; do
+            if gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$SHA"; then
+              echo "merged=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Merged by a person in the meantime: that push deploys by itself.
+            if [ "$(gh api "repos/$REPO/pulls/$pr" --jq .merged)" = "true" ]; then
+              echo "PR #$pr was already merged."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::PR #$pr passed its checks but GitHub would not merge it (see above)."
+          exit 1
+
+      - name: Start the production deploy
+        if: steps.merge.outputs.merged == 'true'
+        run: gh workflow run deploy.yml --repo "$REPO" --ref main

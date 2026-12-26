@@ -786,7 +786,7 @@ repo exactly like `scripts/asc.mjs`: `~/.roku/host` and `~/.roku/password`, or
 
 Two of the suites above — `watching-with-test.mjs` and `og-preview-test.mjs` — are **not** wired into `pr-checks.yml`. The pre-push hook runs them anyway, so in practice they run on every push from a configured machine; run them by hand if you've bypassed it.
 
-**`main` is branch-protected (since the repo went public, 2026-09-27).** The six `pr-checks.yml` jobs — `static`, `webauthn`, `authcodes`, `roku`, `listimport`, `swift` — are required, admins included, and nothing reaches `main` except through a PR: no direct pushes, no force pushes. The advisory `review` job is deliberately not required. Merge with `gh pr merge <n> --squash --auto`, which merges once the checks go green; a plain `--squash` is refused while they're pending. Before this the repo was private on GitHub Free, where protection returns 403, and a PR squash-merged in one breath merged before its checks started (a red `static` job landed on `main` that way on 2026-09-19). A job renamed in `pr-checks.yml` must be renamed in the protection settings too, or every PR waits forever on a check that no longer exists.
+**`main` is branch-protected (since the repo went public, 2026-09-27).** The six `pr-checks.yml` jobs — `static`, `webauthn`, `authcodes`, `roku`, `listimport`, `swift` — are required, admins included, and nothing reaches `main` except through a PR: no direct pushes, no force pushes. The advisory `review` job is deliberately not required. **PRs merge themselves:** `auto-merge.yml` squash-merges any non-draft PR from a branch in this repo once `PR checks` passes, then starts the production deploy. Open a PR as a draft to hold it back. A PR that edits `.github/workflows/` may be refused to the bot, so arm that one yourself with `gh pr merge <n> --squash --auto`. Before this the repo was private on GitHub Free, where protection returns 403, and a PR squash-merged in one breath merged before its checks started (a red `static` job landed on `main` that way on 2026-09-19). A job renamed in `pr-checks.yml` must be renamed in the protection settings too, or every PR waits forever on a check that no longer exists.
 
 **The pre-push hook is the fast local gate.** `.githooks/pre-push`, enabled with `git config core.hooksPath .githooks`, runs the static invariants plus every suite needing no network, container or `npm install` — about six seconds — so a failure shows up before the push rather than minutes later in CI. It derives that list from `pr-checks.yml` rather than repeating it, so adding a suite to CI adds it here for free. Bypass a genuinely unrelated push with `git push --no-verify`; don't bypass to skip a failure.
 
@@ -918,9 +918,10 @@ Apple builds: open `ShowPickerClub.xcworkspace` in Xcode (macOS). iOS + tvOS shi
   tokens while polling. When work involves a PR or deploy, just give the link
   and let the user watch it themselves.
 
-- **Open and merge the PR yourself — don't wait to be asked.** Finished work
-  goes: commit → push → open the PR → `gh pr merge --squash --auto` → tell
-  the user it merges into `main` once checks pass, ready to pull into Xcode. No "want me to merge?" round trip, and
+- **Open the PR yourself — don't wait to be asked.** Finished work goes:
+  commit → push → open the PR → tell the user it merges into `main` and goes
+  live by itself once checks pass, ready to pull into Xcode. Open it as a draft
+  if it isn't ready to go live. No "want me to merge?" round trip, and
   no reminders that the user has to compile the Apple targets — they know.
 
 - **Whether you can build the Apple targets depends on where you're running.**

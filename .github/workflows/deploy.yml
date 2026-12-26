@@ -12,6 +12,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One deploy at a time, so two quick merges can't finish out of order and leave
+# the older code live. Never cancelled midway: it may be applying a migration.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

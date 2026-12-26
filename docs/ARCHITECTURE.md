@@ -1389,7 +1389,7 @@ The moment a member edits a seeded row (changes list, notes, etc.), archives one
 ## CI workflows
 
 ### `.github/workflows/deploy.yml`
-- Trigger: push to `main`, or manual dispatch.
+- Trigger: push to `main`, or a dispatch, which is how `auto-merge.yml` starts it. One deploy runs at a time.
 - Steps: checkout, install Node 22 + wrangler, **apply pending D1 migrations** (`bash scripts/apply-migrations.sh` — self-tracked via `schema_migrations`, runs *before* the deploy so new columns/tables exist before the code that depends on them goes live), `wrangler pages deploy public --project-name=shows --branch=main --commit-dirty=true`.
 - **Post-deploy smoke test**: 15s settle, then `bash scripts/smoke.sh https://showpicker.club` — the same script the nightly run uses, so there is one copy of the assertions.
 - Required secrets: `CLOUDFLARE_API_TOKEN` (Pages:Edit + D1:Edit), `CLOUDFLARE_ACCOUNT_ID`.
@@ -1401,6 +1401,10 @@ Runs on every PR to `main`. Three deterministic jobs, all on Linux:
 - **static** — `bash scripts/check-static.sh`, repo-shape invariants against the working tree. Every file under `functions/api/` is gated (`getSession` / `getAdminSession` / `isAdmin` / `CRON_SECRET`, or a 410 stub) unless it is named in that script's `PUBLIC_ENDPOINTS`; every retired path has a redirect; the catch-all is still a 200 rewrite; the AASA file claims `/*`, excludes API/auth/calendar, carries the app ID, and keeps the `webcredentials` block passkeys need (with both entitlement files carrying the matching association); no archived web page is back under `public/`; `_headers` has no indented comment (Pages parses one as a header); the App Store id matches between the CTA and the Smart App Banner.
 - **webauthn** — `node scripts/webauthn-test.mjs` and `node scripts/passkey-flow-test.mjs` on Node 22. Passkey verification is hand-rolled (no npm in this stack) and decides who gets a session, so both the cryptography and the endpoint flows are asserted rather than reviewed. No network; the flow test builds a real SQLite database from `schema.sql`.
 - **swift** — `swift test` in `ShowPickerCore` inside the `swift:5.9` container. The package is Foundation-only and UI-free precisely so this needs no macOS runner; macOS minutes bill at 10× on a private repo. `SessionScopeTests` is the regression net for the 2026-08 logout bug; `ShowCalendarTests` pins the shared calendar rule the Calendar screen and the Up Next widget both read.
+
+### `.github/workflows/auto-merge.yml` ("Auto-merge")
+
+Runs when `PR checks` finishes. If it passed, and the PR is not a draft and comes from a branch in this repo (never a fork), it squash-merges the exact commit that passed and then dispatches `deploy.yml`. The dispatch is needed because GitHub does not fire `push` workflows for merges made with `GITHUB_TOKEN`. It uses `workflow_run`, so it always runs `main`'s copy of the file and a PR cannot change the rules that merge it. The advisory review below may still be running when a PR merges.
 
 ### `.github/workflows/pr-review.yml` ("Invariants review") — advisory
 
