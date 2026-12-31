@@ -1181,7 +1181,7 @@ network from what TMDB says and is idempotent. `dismiss`, `save`,
 `resolve_conflict` and the rest stay admin-session-only, so a leaked cron
 secret cannot dismiss a title out of the queue or overwrite a link.
 
-`canonicalNetwork(name)` (from the same module) returns the canonical `stored` for any alias-or-stored name (case-insensitive). `POST /api/shows` and `PUT /api/shows/[id]` both run incoming `network` values through it so an alias submitted via API or pasted in the "other" field still ends up consistent in the DB.
+`canonicalNetwork(name)` (from the same module) returns the canonical `stored` for any alias-or-stored name (case-insensitive). `POST /api/shows` and `PUT /api/shows/[id]` both run incoming `network` values through it so an alias submitted via API or pasted in the "other" field still ends up consistent in the DB. A name is at most 60 characters (`NETWORK_NAME_MAX`); add and edit refuse a longer one, and the import drops it.
 
 **Default prices are US cents, and that bounds what can be priced.** `DEFAULT_PRICE_CENTS` seeds the Subscription Audit, which sums one currency. Free-to-air catch-up (BBC iPlayer, ITVX, Channel 4, Channel 5, ABC iview, SBS On Demand, 9Now, 7plus, 10 play) is `0` — the one figure that survives being quoted in dollars, and `0` means "we know it's free" where absent means "nobody has priced this". The paid non-US services (NOW, Stan, Binge, Foxtel) are deliberately **absent**: converting a pound or an Australian dollar into the total would be wrong twice, wrong rate and wrong currency, so those arrive unpriced and the member enters what they actually pay.
 

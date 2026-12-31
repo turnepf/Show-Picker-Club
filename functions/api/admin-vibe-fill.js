@@ -2,6 +2,7 @@ import { TRAIT_NAMES, SYSTEM_PROMPT } from '../_shared/vibe-traits.js';
 import { isAdmin } from '../_shared/admin.js';
 import { cronAuthorized } from '../_shared/secrets.js';
 import { showKeySql } from '../_shared/same-show.js';
+import { NETWORK_NAME_MAX } from '../_shared/networks.js';
 
 // The queue is one entry per show — a TMDB entry, or a title TMDB never
 // matched — keyed the way title_traits is (migration 081). Three 2026 films
@@ -56,7 +57,7 @@ async function scoreShow(env, { title, year, overview, genres, network, rating }
   if (year) lines.push(`Year: ${year}`);
   if (overview) lines.push(`Synopsis: ${String(overview).slice(0, 500)}`);
   if (genres) lines.push(`Genres: ${genres}`);
-  if (network) lines.push(`Network: ${network}`);
+  if (network) lines.push(`Network: ${String(network).slice(0, NETWORK_NAME_MAX)}`);
   if (rating) lines.push(`Audience rating: ${rating}/10`);
   const userMsg = lines.join('\n');
 

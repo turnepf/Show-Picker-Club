@@ -603,7 +603,9 @@ leaving every present and future read path to escape it. **A URL one member
 pasted is not evidence for anybody else's row** — `sync-urls` only propagates a
 `network_url` whose host canonicalizes to that row's own service, counts every
 refusal in `skipped` so a missing domain shows up as a number to fix, and stops
-at a copy pinned to a different `tmdb_id`.
+at a copy pinned to a different `tmdb_id`. The suite also pins the
+types of the show fields (`_shared/show-fields.js`, INVARIANTS §23a): `list`
+is one of the four, and flags sent as booleans or digits are stored as 0 or 1.
 
 ```bash
 node scripts/spend-limits-test.mjs

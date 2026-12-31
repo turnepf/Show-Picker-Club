@@ -510,6 +510,18 @@ export function canonicalNetwork(name) {
   return _aliasIndex.get(name.trim().toLowerCase()) || name;
 }
 
+// The longest service name a row may hold. The table's own names and aliases
+// top out at 20 characters; the rest is room for a service it doesn't know.
+export const NETWORK_NAME_MAX = 60;
+
+// Whether a service name sent by a client can be stored: text, within the
+// length limit, and free of markup, since a name canonicalNetwork() doesn't
+// recognize is stored as sent (docs/INVARIANTS.md §23). Nothing sent is fine.
+export function validNetworkName(name) {
+  if (!name) return true;
+  return typeof name === 'string' && name.length <= NETWORK_NAME_MAX && !/[<>"'&]/.test(name);
+}
+
 // Like canonicalNetwork, but returns null for names we don't recognize
 // (canonicalNetwork echoes its input). Used to map a TMDB/Watchmode provider
 // string to one of our services only when it's genuinely one of them — so a

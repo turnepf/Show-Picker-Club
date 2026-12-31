@@ -934,8 +934,31 @@ service-count footer and into the admin URL-cleanup console.
 - **Every writer of a column, not the one you found.** `network` has two:
   the add handler and the edit handler. Guarding only the insert leaves the
   field open.
+- **One rule for a service name.** `validNetworkName()` in `_shared/networks.js`
+  is what add, edit and import all call: text, no markup, and at most
+  `NETWORK_NAME_MAX` (60) characters. Add and edit answer 400; import drops
+  the name and keeps the show. The vibe prompt trims to the same limit.
 - **A fix at the sink does not clean stored rows.** Anything already persisted
   needs a backfill or it stays dangerous to any reader that forgets.
+
+Enforcers: `scripts/shows-authz-test.mjs`, `scripts/import-list-test.mjs`, and
+`scripts/vibe-scope-test.mjs` for the prompt.
+
+## 23a. A show field is stored as the type the apps decode
+
+SQLite keeps whatever type a column is given, and the native apps decode
+integers. So every handler that writes a show row reads its typed fields
+through `_shared/show-fields.js`.
+
+- **`list` is one of the four** (`LIST_KEYS`), on add as on edit, move,
+  reorder and import.
+- **`movie`, `full_series` and `archived` are 0 or 1.** Booleans, `"1"`,
+  `"true"` and their opposites are read as what they mean, and null or blank
+  is 0. `tmdb_id` is a positive integer, or null for no pick. Anything else is
+  a 400 and nothing is written.
+- **A copy is built from validated values.** `ensureCopy()` reads the source
+  row's flags through `storedFlag()`, so a copy on a group-mate's list always
+  holds integers.
 
 Enforcer: `scripts/shows-authz-test.mjs`.
 

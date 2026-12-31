@@ -32,6 +32,7 @@ import { fetchEnrichment } from './enrichment.js';
 import { syncTitle, writeTitle, titleFieldsFromEnrichment } from './titles.js';
 import { sameShowWhere } from './same-show.js';
 import { insertCopy } from './insert-copy.js';
+import { storedFlag } from './show-fields.js';
 
 // Ceiling on how many people one show can name. Far above a sofa's capacity;
 // it's here so a scripted client can't fan one add out across a large group.
@@ -254,7 +255,7 @@ export async function ensureCopy(env, memberSlug, source, list, taggerEmail) {
   // watch_links row for the entry and service when there is one.
   const result = await insertCopy(env, {
     network: source.network || null, network_url: networkSearchUrl(source.network || null, source.title), list,
-    movie: source.movie || 0, full_series: source.full_series || 0, network_logo_url: source.network_logo_url || null,
+    movie: storedFlag(source.movie) || 0, full_series: storedFlag(source.full_series) || 0, network_logo_url: source.network_logo_url || null,
     member_slug: memberSlug, added_by: taggerEmail || null, tmdb_id: tmdbId, tmdb_type: tmdbType,
   });
   const newId = result.meta.last_row_id;

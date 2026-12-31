@@ -19,7 +19,7 @@
 
 import { getSession } from '../../_shared/auth.js';
 import { LIST_KEYS } from '../../_shared/list-parse.js';
-import { canonicalNetwork, networkSearchUrl } from '../../_shared/networks.js';
+import { canonicalNetwork, networkSearchUrl, validNetworkName, NETWORK_NAME_MAX } from '../../_shared/networks.js';
 import { writeTitle, titleFieldsFromEnrichment } from '../../_shared/titles.js';
 import { verifyIdentity } from '../../_shared/import-identity.js';
 import { fetchEnrichmentById } from '../../_shared/enrichment.js';
@@ -50,10 +50,6 @@ const MAX_ROWS_PER_DAY = 300;
 // Functions subrequest budget; rows past it come back as unmatched for the
 // member to add by hand rather than being taken on the client's word.
 const MAX_IDENTITY_LOOKUPS_PER_CALL = 20;
-
-// A network name is markup by the time anyone reads it (INVARIANTS §23), so
-// refuse it the way the add and edit writers do.
-const NETWORK_MARKUP = /[<>"'&]/;
 
 function str(v, max) {
   if (typeof v !== 'string') return null;
@@ -141,8 +137,9 @@ export async function onRequestPost(context) {
     const verified = await verifyRow(env, slug, { title, tmdb_id: tmdbId, tmdb_type: tmdbType, year }, item.identity_sig, lookups);
     if (!verified) { unmatched.push(title); continue; }
 
-    const rawNetwork = str(item.network, 60);
-    const network = rawNetwork && !NETWORK_MARKUP.test(rawNetwork) ? canonicalNetwork(rawNetwork) : null;
+    // The rule add and edit apply (INVARIANTS §23), but a name that fails it
+    // is dropped and the show still imports.
+    const network = validNetworkName(item.network) ? canonicalNetwork(str(item.network, NETWORK_NAME_MAX)) : null;
 
     inserts.push({
       title,
