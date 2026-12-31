@@ -1,5 +1,6 @@
 // The per-IP and per-account caps on failed sign-ins, shared by every
-// endpoint in functions/auth/ that signs somebody in.
+// endpoint in functions/auth/ that signs somebody in, and by the code check in
+// api/account-delete.js.
 //
 // An attempt is counted before it is checked, and the count is taken back
 // when it turns out to be good. The count and the insert are one statement,
@@ -16,6 +17,10 @@ const WINDOW_MIN = 15;
 export const RETRY_AFTER_SEC = WINDOW_MIN * 60;
 
 const windowStart = () => new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
+
+// Account-deletion codes are counted under their own key, so reaching that cap
+// never stops the member signing in.
+export const deletionKey = (slug) => `delete:${slug}`;
 
 // Returns the attempt's id, or null when a cap is already reached. `account`
 // is a member slug or another per-target key; it is always stored, and capped

@@ -14,6 +14,8 @@
 // foreign-key enforcement. Groups the departing member created go with them:
 // a deleted account can't hand a group on (see group-delete.js).
 
+import { deletionKey } from './sign-in-attempts.js';
+
 export function memberReferenceStatements(env, slug, { mergeInto = null } = {}) {
   const P = (sql, ...b) => env.DB.prepare(sql).bind(...b);
   if (mergeInto) {
@@ -30,7 +32,7 @@ export function memberReferenceStatements(env, slug, { mergeInto = null } = {}) 
       P('DELETE FROM member_spend WHERE member_slug = ?', slug),
       P('DELETE FROM vibe_views WHERE member_slug = ?', slug),
       P('DELETE FROM import_pending WHERE member_slug = ?', slug),
-      P('UPDATE failed_logins SET member_slug = NULL WHERE member_slug = ?', slug),
+      P('UPDATE failed_logins SET member_slug = NULL WHERE member_slug IN (?, ?)', slug, deletionKey(slug)),
       P('UPDATE OR IGNORE group_members SET member_slug = ? WHERE member_slug = ?', t, slug),
       P('DELETE FROM group_members WHERE member_slug = ?', slug),
       P('UPDATE group_invites SET created_by = ? WHERE created_by = ?', t, slug),
@@ -48,7 +50,7 @@ export function memberReferenceStatements(env, slug, { mergeInto = null } = {}) 
     P('DELETE FROM member_spend WHERE member_slug = ?', slug),
     P('DELETE FROM vibe_views WHERE member_slug = ?', slug),
     P('DELETE FROM import_pending WHERE member_slug = ?', slug),
-    P('UPDATE failed_logins SET member_slug = NULL WHERE member_slug = ?', slug),
+    P('UPDATE failed_logins SET member_slug = NULL WHERE member_slug IN (?, ?)', slug, deletionKey(slug)),
     // Groups they created, with everything in them.
     P(`DELETE FROM group_suggestion_responses WHERE suggestion_id IN (SELECT id FROM group_suggestions WHERE group_id IN (${own}))`, slug),
     P(`DELETE FROM group_suggestions WHERE group_id IN (${own})`, slug),

@@ -343,7 +343,7 @@ Used by login throttling, written by `_shared/sign-in-attempts.js`: a row is ins
 |----------------|------|-------|
 | `id`           | INTEGER PK | |
 | `ip`           | TEXT NOT NULL | |
-| `member_slug`  | TEXT | |
+| `member_slug`  | TEXT | Member slug, `signup:<hash>` for a signup code, or `delete:<slug>` for an account-deletion code |
 | `created_at`   | TEXT NOT NULL | |
 
 ### `title_traits` (migration 081)
@@ -555,7 +555,7 @@ in the app, and the manual Actions workflow that used to wrap it was deleted
 | `POST /api/enrich`                     | `functions/api/enrich.js`                  | POST    | session or `CRON_SECRET` header. A plain member session gets only the default pass over its own copies (body ignored), charged as `enrich` in `member_spend` (20/day, then `{skipped: 'rate_limited'}`); the options below are for the cron secret and admins, including an admin connection's `admin_refresh_show` — `{show_id}` refreshes that one row regardless of list, archive state or gaps, and skips the library-wide actor backfill (the `admin_refresh_show` tool). `{mode: "titles"}` rebuilds the shared `titles` table, and accepts the cron secret only |
 | `POST /api/sync-urls`                  | `functions/api/sync-urls.js`               | POST    | admin session or `X-Cron-Secret` (a member session is a no-op `{synced: 0}`); demo member's rows excluded as URL sources |
 | `GET /api/reporting`                   | `functions/api/reporting.js`               | GET     | admin session |
-| `POST /api/account-delete`             | `functions/api/account-delete.js`          | POST    | session; hard-deletes the caller's account after an emailed code confirms |
+| `POST /api/account-delete`             | `functions/api/account-delete.js`          | POST    | session; hard-deletes the caller's account after an emailed code confirms; wrong codes are capped at 5 per IP and 10 per member in 15 minutes, the member count kept apart from sign-in |
 | `POST /auth/enroll`                    | `functions/auth/enroll.js`                 | POST    | signup code from `enroll_otps` |
 | `POST /auth/google`                    | `functions/auth/google.js`                 | POST    | Google ID token (inert unless `GOOGLE_CLIENT_ID` set) |
 | `GET /auth/config`                     | `functions/auth/config.js`                 | GET     | none — public flags/keys for the login UI |

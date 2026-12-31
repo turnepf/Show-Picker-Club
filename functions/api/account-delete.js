@@ -15,6 +15,7 @@
 // stray tap.
 
 import { memberReferenceStatements } from '../_shared/member-references.js';
+import { claimAttempt, releaseAttempt, deletionKey } from '../_shared/sign-in-attempts.js';
 import { getSession } from '../_shared/auth.js';
 import { sendEmail, deleteCodeEmail } from '../_shared/email.js';
 import { forgetMemberAsWatcher } from '../_shared/watchers.js';
@@ -29,7 +30,7 @@ function json(data, status = 200) {
 const TTL_MIN = 10;
 const MAX_CODES_PER_HOUR = 3;
 const MAX_FAILS = 5;
-const WINDOW_MIN = 15;
+const MAX_MEMBER_FAILS = 10;
 
 function makeCode() {
   const buf = new Uint8Array(4);
@@ -83,11 +84,10 @@ export async function onRequestPost(context) {
   }
 
   // ---- Step 2: code supplied → verify and delete ----
-  const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
-  const { cnt: fails } = (await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE ip = ? AND created_at > ?'
-  ).bind(ip, since).first()) || { cnt: 0 };
-  if (fails >= MAX_FAILS) return json({ error: 'rate_limited' }, 429);
+  const attempt = await claimAttempt(env, {
+    ip, maxPerIp: MAX_FAILS, account: deletionKey(slug), maxPerAccount: MAX_MEMBER_FAILS,
+  });
+  if (!attempt) return json({ error: 'rate_limited' }, 429);
 
   const nowISO = new Date().toISOString();
   const otp = await env.DB.prepare(
@@ -96,12 +96,8 @@ export async function onRequestPost(context) {
          AND used_at IS NULL AND expires_at > ?
        ORDER BY created_at DESC LIMIT 1`
   ).bind(slug, code, nowISO).first();
-  if (!otp) {
-    await env.DB.prepare(
-      'INSERT INTO failed_logins (ip, member_slug, created_at) VALUES (?, ?, ?)'
-    ).bind(ip, slug, nowISO).run();
-    return json({ error: 'invalid' }, 401);
-  }
+  if (!otp) return json({ error: 'invalid' }, 401);
+  await releaseAttempt(env, attempt);
 
   // Take the departing member's name off every row that named them, before
   // the rows that would identify those rows are gone. This path deletes

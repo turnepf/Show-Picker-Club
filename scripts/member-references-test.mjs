@@ -30,7 +30,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { Stmt } from './lib/d1.mjs';
+import { Stmt, withLatency } from './lib/d1.mjs';
 import { withLegacyShowColumns } from './lib/seed-titles.mjs';
 
 globalThis.fetch = async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } });
@@ -42,6 +42,7 @@ writeFileSync(join(sandbox, 'package.json'), '{"type":"module"}');
 
 const load = (p) => import(join(sandbox, 'functions', p));
 const deleteApi = await load('api/account-delete.js');
+const login = await load('auth/login.js');
 const mergeApi = await load('api/admin-member-merge.js');
 const { demoResidueCleanup } = await load('_shared/demo.js');
 
@@ -121,7 +122,7 @@ function giveReferences(env, who, other) {
   run(env, "INSERT INTO member_spend (member_slug, day, lookups) VALUES (?, date('now'), 3)", who);
   run(env, "INSERT INTO vibe_views (member_slug, day, views) VALUES (?, date('now'), 2)", who);
   run(env, "INSERT INTO import_pending (member_slug, stamp) VALUES (?, 'x')", who);
-  run(env, "INSERT INTO failed_logins (ip, member_slug, created_at) VALUES ('1.2.3.4', ?, '2026-01-01')", who);
+  run(env, "INSERT INTO failed_logins (ip, member_slug, created_at) VALUES ('1.2.3.4', ?, '2026-01-01'), ('1.2.3.4', ?, '2026-01-01')", who, `delete:${who}`);
   // A show of the other member's that `who` tagged through Watching With.
   run(env, "INSERT INTO shows (title, list, member_slug, archived) VALUES ('The Bear', 'watching', ?, 0)", other);
   const showId = Number(env._db.prepare('SELECT MAX(id) AS id FROM shows').get().id);
@@ -169,6 +170,7 @@ for (const foreignKeys of [true, false]) {
   check('the delete answers 200', res.status === 200, `got ${res.status}`);
   check('the members row is gone', n(env, "SELECT COUNT(*) AS n FROM members WHERE slug = 'ann'") === 0);
   const hits = whereNamed(env, 'ann');
+  hits.push(...whereNamed(env, 'delete:ann'));
   check('no column in any table still holds the slug', hits.length === 0, hits.join(', '));
   check('the group they created is gone, with its contents',
     n(env, 'SELECT COUNT(*) AS n FROM groups WHERE id = ?', ownGroup) === 0
@@ -205,6 +207,7 @@ console.log('\n== a merge moves every reference to the kept account');
   check('the merge answers 200', res.status === 200, `got ${res.status}`);
   check('the source member row is gone', n(env, "SELECT COUNT(*) AS n FROM members WHERE slug = 'ann-2'") === 0);
   const hits = whereNamed(env, 'ann-2');
+  hits.push(...whereNamed(env, 'delete:ann-2'));
   check('nothing still names the source slug', hits.length === 0, hits.join(', '));
   check('the rating moved', n(env, "SELECT COUNT(*) AS n FROM show_ratings WHERE member_slug = 'ann'") === 1);
   check('the household link moved, both directions',
@@ -268,6 +271,58 @@ console.log('\n== the demo reset clears what a visitor leaves on the shared acco
   check('a session older than a day is gone', n(env, "SELECT COUNT(*) AS n FROM sessions WHERE id = 'old'") === 0);
   check('a fresh session is kept (App Review stays signed in)', n(env, "SELECT COUNT(*) AS n FROM sessions WHERE id = 'fresh'") === 1);
   check("its ratings are left alone", n(env, "SELECT COUNT(*) AS n FROM show_ratings WHERE member_slug = 'demo'") === 1);
+}
+
+// ---- 4. deletion codes ----
+
+console.log('\n== deletion codes are counted per member, apart from sign-in');
+{
+  const seed = () => {
+    const env = makeEnv();
+    addMember(env, 'ann');
+    const cookie = addSession(env, 'ann');
+    for (const [code, channel] of [['424242', 'delete'], ['123456', 'email']]) {
+      run(env, 'INSERT INTO login_otps (member_slug, code, channel, expires_at) VALUES (?, ?, ?, ?)',
+        'ann', code, channel, new Date(Date.now() + 600000).toISOString());
+    }
+    const attempt = (e, code, ip) => {
+      const r = req('/api/account-delete', { cookie, body: { code } });
+      r.headers.set('CF-Connecting-IP', ip);
+      return deleteApi.onRequestPost(ctx(e, r));
+    };
+    return { env, attempt };
+  };
+  const ipOf = (i) => `192.0.2.${i + 1}`;
+
+  const { env, attempt } = seed();
+  const slow = withLatency(env);
+  const statuses = (await Promise.all(Array.from({ length: 40 }, (_, i) => attempt(slow, String(900000 + i), ipOf(i))))).map((r) => r.status);
+  const count = (s) => statuses.filter((x) => x === s).length;
+  check('sent together from many addresses, ten are checked', count(401) === 10 && count(429) === 30, `${count(401)}/${count(429)}`);
+  const locked = await attempt(env, '424242', '192.0.2.200');
+  check('then the right code waits too', locked.status === 429, `got ${locked.status}`);
+  check('and the account is still there', n(env, "SELECT COUNT(*) AS n FROM members WHERE slug = 'ann'") === 1);
+
+  const signIn = req('/auth/login', { body: { email: 'ann@example.com', code: '123456' } });
+  signIn.headers.set('CF-Connecting-IP', '192.0.2.201');
+  const signedIn = await login.onRequestPost(ctx(env, signIn));
+  check('the member can still sign in', signedIn.status === 200, `got ${signedIn.status}`);
+
+  run(env, 'UPDATE failed_logins SET created_at = ?', new Date(Date.now() - 16 * 60 * 1000).toISOString());
+  const later = await attempt(env, '424242', '192.0.2.200');
+  check('once the window rolls over the right code deletes the account', later.status === 200
+    && n(env, "SELECT COUNT(*) AS n FROM members WHERE slug = 'ann'") === 0, `got ${later.status}`);
+
+  const one = seed();
+  const same = [];
+  for (let i = 0; i < 6; i++) same.push((await attempt(one.env, String(900000 + i), '192.0.2.1')).status);
+  check('one address gets five', same.join() === '401,401,401,401,401,429', same.join());
+
+  const nine = seed();
+  for (let i = 0; i < 9; i++) await nine.attempt(nine.env, String(900000 + i), ipOf(i));
+  const right = await nine.attempt(nine.env, '424242', ipOf(9));
+  check('nine wrong codes, then the right one works', right.status === 200, `got ${right.status}`);
+  check('and is not left counted', n(nine.env, 'SELECT COUNT(*) AS n FROM failed_logins') === 9);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

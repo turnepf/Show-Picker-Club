@@ -1305,6 +1305,9 @@ the most-reached code in the product, and every one of them sets a cookie.
   count back with `releaseAttempt()`; a wrong one leaves the row as the
   record. The demo account's fixed code is capped per IP only, so wrong tries
   elsewhere don't stop App Review signing in.
+- **Account-deletion codes have the same caps, counted apart.** Five per IP and
+  ten per member in 15 minutes, under the member's own deletion key, so
+  reaching the member cap never stops that member signing in.
 - **An identity provider's email counts only when it says it checked it.**
   Sign in with Apple links or enrolls by email only when `email_verified` is
   true, as Google already required. A linked Apple id still signs in.
@@ -1314,7 +1317,8 @@ the most-reached code in the product, and every one of them sets a cookie.
 Enforcer: `scripts/auth-code-flow-test.mjs` (cross-site refusals, the per-email
 lockout, attempts sent together, the signup ceiling, logout, and Apple's
 `email_verified`),
-`scripts/passkey-flow-test.mjs`, and `check-static.sh` (every file in
+`scripts/passkey-flow-test.mjs`, `scripts/member-references-test.mjs` (deletion
+codes), and `check-static.sh` (every file in
 `functions/auth/` that issues a session makes the same-site check and counts
 attempts through the shared helper).
 
