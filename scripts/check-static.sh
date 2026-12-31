@@ -347,6 +347,15 @@ else
   ok "every workflow pins one wrangler version ($wr_versions)"
 fi
 
+# Job output stays quiet: a database export sends its output to a file, and
+# the step prints only what it chooses to.
+loud=$(grep -rnE 'd1 export' .github/workflows | grep -vE '> "\$LOG" 2>&1' || true)
+if [ -n "$loud" ]; then
+  err "a workflow runs d1 export without redirecting its output to a file: $loud"
+else
+  ok "every d1 export in a workflow writes its output to a file"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then echo "PASS — static invariants hold"; else echo "FAILED"; fi
 exit $fail
