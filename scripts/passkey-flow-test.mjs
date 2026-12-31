@@ -197,6 +197,11 @@ console.log('\n== register a passkey, then sign in with it');
   const authOptions = await (await authBegin.onRequestPost({ env, request: post('/auth/passkey-begin', {}) })).json();
   check('passkey-begin needs no session and no identifier', !!authOptions.challenge);
 
+  const elsewhere = post('/auth/passkey-finish', await device.assert(authOptions.challenge));
+  elsewhere.headers.set('Sec-Fetch-Site', 'cross-site');
+  const refused = await authFinish.onRequestPost({ env, request: elsewhere });
+  check('sign-in is accepted from this site only', refused.status === 403 && !refused.headers.get('Set-Cookie'));
+
   const signInResp = await authFinish.onRequestPost({
     env, request: post('/auth/passkey-finish', await device.assert(authOptions.challenge)),
   });

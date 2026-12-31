@@ -11,6 +11,7 @@
 // afterwards from inside a signed-in session.
 
 import { issueSession } from '../_shared/session.js';
+import { isCrossSiteBrowserRequest, crossSiteRefusal } from '../_shared/cross-site.js';
 import { consumeChallenge, rpId, allowedOrigins, json, corsHeaders } from '../_shared/passkeys.js';
 import { verifyAssertion } from '../_shared/webauthn.js';
 
@@ -32,6 +33,7 @@ async function recordFailure(env, ip, member) {
 }
 
 export async function onRequestPost({ env, request }) {
+  if (isCrossSiteBrowserRequest(request)) return crossSiteRefusal();
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
 
   if (await failureCount(env, ip) >= MAX_FAILS) {

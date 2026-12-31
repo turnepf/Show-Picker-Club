@@ -1287,8 +1287,8 @@ table.
 the most-reached code in the product, and every one of them sets a cookie.
 
 - **No session from another site.** `/auth/login`, `/auth/enroll`,
-  `/auth/apple`, `/auth/google` and `/auth/request-code` refuse a browser
-  request whose `Sec-Fetch-Site` or `Origin` says it came from somewhere else
+  `/auth/apple`, `/auth/google`, `/auth/passkey-finish` and
+  `/auth/request-code` refuse a browser request whose `Sec-Fetch-Site` or `Origin` says it came from somewhere else
   (`_shared/cross-site.js`). Those endpoints parse JSON whatever the
   Content-Type, so a plain cross-site form could otherwise sign a visitor into
   an attacker's account. Native apps send neither header and are unaffected.
@@ -1306,7 +1306,9 @@ the most-reached code in the product, and every one of them sets a cookie.
   a same-origin path.
 
 Enforcer: `scripts/auth-code-flow-test.mjs` (cross-site refusals, the per-email
-lockout, the signup ceiling, logout, and Apple's `email_verified`).
+lockout, the signup ceiling, logout, and Apple's `email_verified`),
+`scripts/passkey-flow-test.mjs`, and `check-static.sh` (every file in
+`functions/auth/` that issues a session makes the same-site check).
 
 ## 31. A member who leaves takes every reference with them
 
