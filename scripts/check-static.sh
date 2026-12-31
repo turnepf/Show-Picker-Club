@@ -356,6 +356,29 @@ else
   ok "every d1 export in a workflow writes its output to a file"
 fi
 
+# Every endpoint that signs somebody in takes requests from this site only
+# (docs/INVARIANTS.md §30).
+open_auth=""
+for f in $(grep -lE '\bissueSession\(' functions/auth/*.js); do
+  grep -q 'if (isCrossSiteBrowserRequest(request)) return' "$f" || open_auth="$open_auth $f"
+done
+if [ -n "$open_auth" ]; then
+  err "these sign-in endpoints skip the same-site check:$open_auth"
+else
+  ok "every sign-in endpoint makes the same-site check"
+fi
+
+# ...and counts an attempt before checking it (docs/INVARIANTS.md §30).
+uncounted=""
+for f in $(grep -lE '\bissueSession\(' functions/auth/*.js); do
+  grep -qE 'await claim(Signup)?Attempt\(' "$f" && grep -q 'await releaseAttempt(' "$f" || uncounted="$uncounted $f"
+done
+if [ -n "$uncounted" ]; then
+  err "these sign-in endpoints don't count attempts through _shared/sign-in-attempts.js:$uncounted"
+else
+  ok "every sign-in endpoint counts attempts through the shared helper"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then echo "PASS — static invariants hold"; else echo "FAILED"; fi
 exit $fail

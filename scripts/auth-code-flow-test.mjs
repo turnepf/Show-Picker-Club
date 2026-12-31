@@ -31,7 +31,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { Stmt } from './lib/d1.mjs';
+import { Stmt, withLatency } from './lib/d1.mjs';
 import { withLegacyShowColumns } from './lib/seed-titles.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +45,7 @@ const login = await load('auth/login.js');
 const enroll = await load('auth/enroll.js');
 const logout = await load('auth/logout.js');
 const apple = await load('auth/apple.js');
+const google = await load('auth/google.js');
 
 const ORIGIN = 'https://showpicker.club';
 const DEMO_EMAIL = 'demo@example.com';
@@ -592,6 +593,113 @@ console.log('\n== Sign in with Apple trusts an email only when Apple verified it
   env._db.prepare("INSERT INTO member_apple_ids (apple_sub, member_slug, email, created_at) VALUES ('apple-5', 'patrick', 'x', '2026-01-01')").run();
   res = await signIn(env, { sub: 'apple-5', email: 'relay@privaterelay.appleid.com', email_verified: false });
   check('an already-linked Apple id still signs in without a verified email', res.status === 200, `got ${res.status}`);
+}
+
+console.log('\n== sign-in attempts sent together stop at the cap');
+{
+  const EMAIL = 'patrick@patrickturner.net';
+  const soon = () => new Date(Date.now() + 600000).toISOString();
+  const seedMember = (code = '123456', extra = {}) => {
+    const env = makeEnv(extra);
+    addMember(env, 'patrick', EMAIL);
+    env._db.prepare("INSERT INTO login_otps (member_slug, code, channel, expires_at) VALUES ('patrick', ?, 'email', ?)").run(code, soon());
+    return env;
+  };
+  const together = async (n, one) => {
+    const statuses = (await Promise.all(Array.from({ length: n }, (_, i) => one(i)))).map((r) => r.status);
+    return (s) => statuses.filter((x) => x === s).length;
+  };
+  const ipOf = (i) => `192.0.2.${i + 1}`;
+  const attempts = (env) => rows(env, 'SELECT * FROM failed_logins').length;
+  const signIn = (env, body, ip) => login.onRequestPost(context(env, post('/auth/login', body, { ip })));
+
+  let env = seedMember();
+  let slow = withLatency(env);
+  let count = await together(60, (i) => signIn(slow, { email: EMAIL, code: String(900000 + i) }, ipOf(i)));
+  check('one member, many addresses: ten are checked', count(401) === 10 && count(429) === 50, `${count(401)}/${count(429)}`);
+  const locked = await signIn(env, { email: EMAIL, code: '123456' }, '192.0.2.200');
+  check('and the member stays locked for the window', locked.status === 429 && locked.headers.get('Retry-After') === '900', `got ${locked.status}`);
+  env._db.prepare('UPDATE failed_logins SET created_at = ?').run(new Date(Date.now() - 16 * 60 * 1000).toISOString());
+  const later = await signIn(env, { email: EMAIL, code: '123456' }, '192.0.2.200');
+  check('until it rolls over', later.status === 200, `got ${later.status}`);
+
+  env = seedMember(); slow = withLatency(env);
+  count = await together(40, (i) => signIn(slow, { email: EMAIL, code: String(900000 + i) }, '192.0.2.1'));
+  check('one address: five are checked', count(401) === 5 && count(429) === 35, `${count(401)}/${count(429)}`);
+
+  env = seedMember();
+  for (let i = 0; i < 9; i++) await signIn(env, { email: EMAIL, code: String(900000 + i) }, ipOf(i));
+  const tenth = await signIn(env, { email: EMAIL, code: '123456' }, ipOf(9));
+  check('nine wrong codes, then the right one signs in', tenth.status === 200, `got ${tenth.status}`);
+  check('and a good attempt is not left counted', attempts(env) === 9, `${attempts(env)}`);
+
+  // Phone sign-in. The stand-in Verify service approves 123456 only.
+  const vendor = globalThis.fetch;
+  let verifyChecks = 0;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://verify.twilio.com/')) return vendor(url, init);
+    verifyChecks++;
+    await new Promise((r) => setTimeout(r, 5));
+    return new Response(JSON.stringify({ status: String(init.body).includes('Code=123456') ? 'approved' : 'pending' }), { status: 200 });
+  };
+  const PHONE = '+14235550100';
+  env = seedMember('123456', { TWILIO_VERIFY_SERVICE_SID: 'VA', TWILIO_ACCOUNT_SID: 'AC', TWILIO_AUTH_TOKEN: 't' });
+  env._db.prepare("INSERT INTO member_phones (member_slug, phone) VALUES ('patrick', ?)").run(PHONE);
+  const texted = await signIn(env, { phone: PHONE, code: '123456' }, ipOf(1));
+  check('a right texted code signs in and is not left counted', texted.status === 200 && attempts(env) === 0, `got ${texted.status}, ${attempts(env)}`);
+  verifyChecks = 0; slow = withLatency(env);
+  count = await together(40, (i) => signIn(slow, { phone: PHONE, code: String(900000 + i) }, ipOf(i)));
+  check('texted codes: ten reach the provider', count(401) === 10 && count(429) === 30 && verifyChecks === 10, `${count(401)}/${count(429)}/${verifyChecks}`);
+  const stranger = await signIn(env, { phone: '+14235550199', code: '1' }, '192.0.2.250');
+  check('an unknown phone is a counted 401', stranger.status === 401 && attempts(env) === 11, `got ${stranger.status}, ${attempts(env)}`);
+  globalThis.fetch = vendor;
+
+  // Signup codes, through both endpoints that take one.
+  const NEW = 'target@dummy-mailbox.net';
+  const seedSignup = () => {
+    const e = makeEnv();
+    e._db.prepare('INSERT INTO enroll_otps (email, code, expires_at) VALUES (?, ?, ?)').run(NEW, '123456', soon());
+    return e;
+  };
+  const finish = (e, code, ip) => enroll.onRequestPost(context(e, post('/auth/enroll', { email: NEW, code, full_name: 'Target Person' }, { ip })));
+  for (const [name, one] of [
+    ['/auth/login', (e, i) => signIn(e, { email: NEW, code: String(900000 + i) }, ipOf(i))],
+    ['/auth/enroll', (e, i) => finish(e, String(900000 + i), ipOf(i))],
+  ]) {
+    env = seedSignup(); slow = withLatency(env);
+    count = await together(40, (i) => one(slow, i));
+    check(`signup codes at ${name}: ten are checked`, count(401) === 10 && count(429) === 30, `${count(401)}/${count(429)}`);
+    check('  and the live code is spent', rows(env, 'SELECT used_at FROM enroll_otps').every((r) => r.used_at));
+  }
+  env = seedSignup();
+  const named = await signIn(env, { email: NEW, code: '123456' }, ipOf(0));
+  const joined = await finish(env, '123456', ipOf(0));
+  check('a right signup code goes through both steps with nothing left counted',
+    named.status === 200 && joined.status === 200 && attempts(env) === 0, `${named.status}/${joined.status}/${attempts(env)}`);
+
+  // Demo: the fixed code draws on the address cap, never on a member one.
+  env = makeEnv({ DEMO_LOGIN_EMAIL: DEMO_EMAIL, DEMO_LOGIN_CODE: DEMO_CODE });
+  addMember(env, 'demo', DEMO_EMAIL); slow = withLatency(env);
+  count = await together(20, (i) => signIn(slow, { email: DEMO_EMAIL, code: String(900000 + i) }, '192.0.2.1'));
+  check('demo code, one address: five are checked', count(401) === 5 && count(429) === 15, `${count(401)}/${count(429)}`);
+  for (let i = 1; i < 12; i++) await signIn(env, { email: DEMO_EMAIL, code: '1' }, ipOf(i));
+  const before = attempts(env);
+  const reviewer = await signIn(env, { email: DEMO_EMAIL, code: DEMO_CODE }, '198.51.100.9');
+  check('the reviewer still signs in from elsewhere', reviewer.status === 200 && attempts(env) === before, `got ${reviewer.status}`);
+
+  // Apple and Google tokens.
+  env = seedMember('123456', { GOOGLE_CLIENT_ID: 'web' }); slow = withLatency(env);
+  const withApple = (e, token, ip) => apple.onRequestPost(context(e, post('/auth/apple', { identity_token: token }, { ip })));
+  count = await together(20, () => withApple(slow, 'a.b.c', '192.0.2.1'));
+  check('Apple tokens: five are checked', count(401) === 5 && count(429) === 15, `${count(401)}/${count(429)}`);
+  count = await together(20, () => google.onRequestPost(context(slow, post('/auth/google', { credential: 'a.b.c' }, { ip: '192.0.2.2' }))));
+  check('Google tokens: five are checked', count(401) === 5 && count(429) === 15, `${count(401)}/${count(429)}`);
+  const linked = await withApple(env, await appleToken({ sub: 's1', email: EMAIL, email_verified: true }), '192.0.2.3');
+  check('a good Apple token signs in with nothing left counted', linked.status === 200 && attempts(env) === 10, `got ${linked.status}, ${attempts(env)}`);
+  const noName = await withApple(env, await appleToken({ sub: 's2', email: NEW, email_verified: true }), '192.0.2.3');
+  check('nor does being asked for a name', (await noName.json()).needs_name === true && attempts(env) === 10, `${attempts(env)}`);
+  const noEmail = await withApple(env, await appleToken({ sub: 's3' }), '192.0.2.3');
+  check('an identity with no email is a counted 401', noEmail.status === 401 && attempts(env) === 11, `got ${noEmail.status}, ${attempts(env)}`);
 }
 
 console.log(`\n${failed === 0 ? 'PASS' : 'FAILED'} — ${passed} passed, ${failed} failed\n`);

@@ -3,7 +3,8 @@
 // the code), collected the person's name, and now finishes here. The code is
 // consumed, the member is created, and a session is issued in one step.
 
-import { signupLocked, recordSignupFailure } from '../_shared/signup-guard.js';
+import { claimSignupAttempt, signupAttemptFailed } from '../_shared/signup-guard.js';
+import { releaseAttempt, RETRY_AFTER_SEC } from '../_shared/sign-in-attempts.js';
 import { isCrossSiteBrowserRequest, crossSiteRefusal } from '../_shared/cross-site.js';
 import { issueSession } from '../_shared/session.js';
 import { enrollmentThrottled, enrollMember } from '../_shared/enroll.js';
@@ -16,27 +17,14 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: corsHeaders() });
 }
 
+// Same per-IP cap as /auth/login: this endpoint also takes a guessable code.
 const MAX_FAILS = 5;
-const WINDOW_MIN = 15;
 
 export async function onRequestPost(context) {
   const { env, request } = context;
   // Login CSRF: a browser request from another site never mints a session.
   if (isCrossSiteBrowserRequest(request)) return crossSiteRefusal();
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-
-  // Same per-IP failure window as /auth/login — this endpoint also takes a
-  // guessable code.
-  const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
-  const { cnt } = (await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE ip = ? AND created_at > ?'
-  ).bind(ip, since).first()) || { cnt: 0 };
-  if (cnt >= MAX_FAILS) {
-    return new Response(JSON.stringify({ error: 'rate_limited' }), {
-      status: 429,
-      headers: { ...corsHeaders(), 'Retry-After': String(WINDOW_MIN * 60) },
-    });
-  }
 
   let body;
   try { body = await request.json(); }
@@ -54,8 +42,15 @@ export async function onRequestPost(context) {
   ).bind(email).first();
   if (existing) return json({ error: 'already_member' }, 409);
 
-  // Per-email cap on wrong signup codes, whatever IPs they come from.
-  if (await signupLocked(env, email)) return json({ error: 'rate_limited' }, 429);
+  // Wrong signup codes are capped per IP, and per email whatever IPs they
+  // come from.
+  const attempt = await claimSignupAttempt(env, { ip, maxPerIp: MAX_FAILS, email });
+  if (!attempt) {
+    return new Response(JSON.stringify({ error: 'rate_limited' }), {
+      status: 429,
+      headers: { ...corsHeaders(), 'Retry-After': String(RETRY_AFTER_SEC) },
+    });
+  }
 
   const nowISO = new Date().toISOString();
   const otp = await env.DB.prepare(
@@ -64,9 +59,10 @@ export async function onRequestPost(context) {
        ORDER BY created_at DESC LIMIT 1`
   ).bind(email, code, nowISO).first();
   if (!otp) {
-    await recordSignupFailure(env, ip, email);
+    await signupAttemptFailed(env, email);
     return json({ error: 'invalid' }, 401);
   }
+  await releaseAttempt(env, attempt);
 
   const throttled = await enrollmentThrottled(env, ip);
   if (throttled) return json({ error: throttled }, 429);

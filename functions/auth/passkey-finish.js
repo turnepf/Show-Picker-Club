@@ -11,32 +11,16 @@
 // afterwards from inside a signed-in session.
 
 import { issueSession } from '../_shared/session.js';
+import { isCrossSiteBrowserRequest, crossSiteRefusal } from '../_shared/cross-site.js';
 import { consumeChallenge, rpId, allowedOrigins, json, corsHeaders } from '../_shared/passkeys.js';
+import { claimAttempt, releaseAttempt, attributeAttempt, RETRY_AFTER_SEC } from '../_shared/sign-in-attempts.js';
 import { verifyAssertion } from '../_shared/webauthn.js';
 
 const MAX_FAILS = 10;
-const WINDOW_MIN = 15;
-
-async function failureCount(env, ip) {
-  const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
-  const row = await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE ip = ? AND created_at > ?'
-  ).bind(ip, since).first().catch(() => ({ cnt: 0 }));
-  return row?.cnt || 0;
-}
-
-async function recordFailure(env, ip, member) {
-  await env.DB.prepare(
-    'INSERT INTO failed_logins (ip, member_slug, created_at) VALUES (?, ?, ?)'
-  ).bind(ip, member || null, new Date().toISOString()).run().catch(() => {});
-}
 
 export async function onRequestPost({ env, request }) {
+  if (isCrossSiteBrowserRequest(request)) return crossSiteRefusal();
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-
-  if (await failureCount(env, ip) >= MAX_FAILS) {
-    return json({ error: 'rate_limited' }, 429, { 'Retry-After': String(WINDOW_MIN * 60) });
-  }
 
   let body;
   try {
@@ -56,9 +40,11 @@ export async function onRequestPost({ env, request }) {
     return json({ error: 'missing_fields' }, 400);
   }
 
+  const attempt = await claimAttempt(env, { ip, maxPerIp: MAX_FAILS });
+  if (!attempt) return json({ error: 'rate_limited' }, 429, { 'Retry-After': String(RETRY_AFTER_SEC) });
+
   const stored = await consumeChallenge(env, challenge, 'authenticate');
   if (!stored) {
-    await recordFailure(env, ip, null);
     return json({ error: 'challenge_expired' }, 400);
   }
 
@@ -69,7 +55,6 @@ export async function onRequestPost({ env, request }) {
       WHERE p.credential_id = ? AND COALESCE(m.disabled, 0) = 0`
   ).bind(credentialId).first().catch(() => null);
   if (!credential) {
-    await recordFailure(env, ip, null);
     return json({ error: 'unrecognized' }, 401);
   }
 
@@ -87,9 +72,11 @@ export async function onRequestPost({ env, request }) {
       storedSignCount: credential.sign_count || 0,
     });
   } catch (e) {
-    await recordFailure(env, ip, credential.member_slug);
+    await attributeAttempt(env, attempt, credential.member_slug);
     return json({ error: 'verification_failed' }, 401);
   }
+
+  await releaseAttempt(env, attempt);
 
   // Best-effort: a failed bookkeeping write must not cost a valid sign-in.
   await env.DB.prepare(

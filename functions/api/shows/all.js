@@ -10,6 +10,7 @@
 // Filtering here means the device receives matches instead of everything.
 import { getSession } from '../../_shared/auth.js';
 import { sameShowJoin } from '../../_shared/same-show.js';
+import { linkForOthers } from '../../_shared/watch-links.js';
 
 // Ceiling on a filtered response. A one-letter query matches most of the
 // library, and the point of the parameter is to bound what a small device
@@ -118,6 +119,7 @@ export async function onRequestGet(context) {
     r.member_name = firstNameCounts[fn] > 1 && r.member_last_initial
       ? `${fn} ${r.member_last_initial}`
       : fn;
+    if (r.member_slug !== session.member_slug) r.network_url = linkForOthers(r.network_url, r.network);
     delete r.member_raw_name;
     delete r.member_raw_first;
     delete r.member_last_initial;

@@ -2,14 +2,16 @@ import { fetchEnrichment, fetchEnrichmentById, fallbackNetwork, emptyEnrichment 
 import { syncTitle, writeTitle, titleFieldsFromEnrichment } from '../../_shared/titles.js';
 import { chargeSpend } from '../../_shared/spend-meter.js';
 import { getSession, updatedAtFor } from '../../_shared/auth.js';
-import { canonicalNetwork, networkFromUrl } from '../../_shared/networks.js';
+import { canonicalNetwork, networkFromUrl, validNetworkName } from '../../_shared/networks.js';
 import { lookupWatchmodeUrl } from '../../_shared/watch-providers.js';
 import { safeNetworkUrl } from '../../_shared/url-utils.js';
 import { getRatingsSummary } from '../../_shared/ratings.js';
 import { creatorsForShow } from '../../_shared/people.js';
 import { syncWatchers, watchersForShow, unlinkShow, attachAddedByMembers } from '../../_shared/watchers.js';
 import { sameShowWhere } from '../../_shared/same-show.js';
-import { setWatchLink } from '../../_shared/watch-links.js';
+import { setWatchLink, linkForOthers } from '../../_shared/watch-links.js';
+import { LIST_KEYS } from '../../_shared/list-parse.js';
+import { normalizeShowFields, storedFlag } from '../../_shared/show-fields.js';
 
 function corsHeaders() {
   return { 'Access-Control-Allow-Origin': 'https://showpicker.club', 'Content-Type': 'application/json' };
@@ -155,6 +157,7 @@ export async function onRequestGet(context) {
   }
   const redacted = {};
   for (const k of PUBLIC_SHOW_FIELDS) if (k in show) redacted[k] = show[k];
+  redacted.network_url = linkForOthers(show.network_url, show.network);
   // `list` is whose-list-is-it information, so a logged-out visitor doesn't
   // get the real value — but the field has to be PRESENT. The Apple clients
   // decode a non-optional `list`, so omitting it failed the whole payload and
@@ -226,16 +229,21 @@ export async function onRequestPut(context) {
   }
 
   const body = await request.json();
+  const invalidField = normalizeShowFields(body);
+  if (invalidField) {
+    return new Response(JSON.stringify({ error: `invalid ${invalidField}` }), { status: 400, headers: corsHeaders() });
+  }
   // network_url is rendered into an href on the public site — only http(s).
   if (body.network_url !== undefined && body.network_url && !safeNetworkUrl(body.network_url)) {
     return new Response(JSON.stringify({ error: 'invalid network_url' }), { status: 400, headers: corsHeaders() });
   }
   // Same constraint as the add path — this is the second unguarded writer of
   // the network column, so validating only on insert leaves the field open.
-  if (body.network !== undefined && body.network && /[<>"'&]/.test(String(body.network))) {
+  if (!validNetworkName(body.network)) {
     return new Response(JSON.stringify({ error: 'invalid network' }), { status: 400, headers: corsHeaders() });
   }
   const val = (key) => body[key] !== undefined ? body[key] : existing[key];
+  const flagVal = (key) => body[key] !== undefined ? body[key] : storedFlag(existing[key]);
   const title = val('title');
   const network_url = body.network_url !== undefined ? body.network_url : existing.network_url;
   // A URL the member is pasting in THIS edit still trumps the dropdown — if
@@ -261,15 +269,14 @@ export async function onRequestPut(context) {
   const list = val('list');
   // Same allowlist as move.js — the two write paths that set `list` have to
   // agree, or an edit can park a row on a list no screen renders.
-  const validLists = ['watching', 'waiting', 'recommending', 'next'];
-  if (!validLists.includes(list)) {
+  if (!LIST_KEYS.includes(list)) {
     return new Response(JSON.stringify({ error: 'Invalid list' }), { status: 400, headers: corsHeaders() });
   }
   const notes = val('notes');
-  const movie = val('movie');
-  const full_series = val('full_series');
+  const movie = flagVal('movie');
+  const full_series = flagVal('full_series');
   const watching_with = val('watching_with');
-  const archived = val('archived');
+  const archived = flagVal('archived');
 
   // Memo-only save: the card's Notes / Watching With fields save every time
   // the member leaves one, and nothing in them is TMDB's business. Every

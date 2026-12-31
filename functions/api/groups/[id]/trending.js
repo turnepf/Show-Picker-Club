@@ -1,6 +1,7 @@
 import { getSession } from '../../../_shared/auth.js';
 import { TRENDING_LISTS_SQL } from '../../../_shared/trending-lists.js';
 import { sameShowJoin, showKeySql } from '../../../_shared/same-show.js';
+import { sharedLinkFrom } from '../../../_shared/watch-links.js';
 
 // One card per show: copies pinned to different TMDB entries that share a
 // title (three 2026 films are called "The Odyssey") stay separate cards, and
@@ -74,9 +75,9 @@ export async function onRequestGet(context) {
        (SELECT x.rating FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.rating IS NOT NULL LIMIT 1) as rating,
        (SELECT x.genres FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.genres IS NOT NULL LIMIT 1) as genres,
        (SELECT x.network FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.network IS NOT NULL LIMIT 1) as network,
-       (SELECT x.network_url FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0
-          AND x.network_url IS NOT NULL AND x.network_url NOT LIKE '%/search%' AND x.network_url NOT LIKE '%/s?%'
-          AND x.network_url NOT LIKE '%?q=%' AND x.network_url NOT LIKE '%?query=%' LIMIT 1) as network_url
+       -- Every copy's service and link; the one to show is picked below.
+       (SELECT json_group_array(DISTINCT json_object('network', x.network, 'network_url', x.network_url))
+          FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.network_url IS NOT NULL) as links
      FROM shows_v s
      WHERE s.archived = 0
        AND s.member_slug IN (${placeholders})
@@ -105,6 +106,8 @@ export async function onRequestGet(context) {
   }
   for (const show of results) {
     show.actors = byShow.get(show.id) || null;
+    show.network_url = sharedLinkFrom(JSON.parse(show.links)).network_url;
+    delete show.links;
   }
 
   // Map slugs to first names

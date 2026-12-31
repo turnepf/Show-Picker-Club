@@ -9,6 +9,7 @@
 // e.g. a web client id plus a future iOS client id).
 
 import { isCrossSiteBrowserRequest, crossSiteRefusal } from '../_shared/cross-site.js';
+import { claimAttempt, releaseAttempt, RETRY_AFTER_SEC } from '../_shared/sign-in-attempts.js';
 import { issueSession } from '../_shared/session.js';
 import { enrollmentThrottled, enrollMember } from '../_shared/enroll.js';
 
@@ -17,7 +18,6 @@ function corsHeaders() {
 }
 
 const MAX_FAILS = 5;
-const WINDOW_MIN = 15;
 
 const GOOGLE_ISS = ['https://accounts.google.com', 'accounts.google.com'];
 const GOOGLE_KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
@@ -25,20 +25,6 @@ const GOOGLE_KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 function allowedClientIds(env) {
   return (env.GOOGLE_CLIENT_ID || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-async function failureCount(env, ip) {
-  const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
-  const row = await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE ip = ? AND created_at > ?'
-  ).bind(ip, since).first();
-  return row?.cnt || 0;
-}
-
-async function recordFailure(env, ip) {
-  await env.DB.prepare(
-    'INSERT INTO failed_logins (ip, member_slug, created_at) VALUES (?, NULL, ?)'
-  ).bind(ip, new Date().toISOString()).run();
 }
 
 // ---- JWT verification (same shape as auth/apple.js) ----
@@ -115,13 +101,6 @@ export async function onRequestPost(context) {
     return new Response(JSON.stringify({ error: 'google_not_configured' }), { status: 501, headers: corsHeaders() });
   }
 
-  if (await failureCount(env, ip) >= MAX_FAILS) {
-    return new Response(JSON.stringify({ error: 'rate_limited' }), {
-      status: 429,
-      headers: { ...corsHeaders(), 'Retry-After': String(WINDOW_MIN * 60) },
-    });
-  }
-
   let credential, fullName;
   try {
     const body = await request.json();
@@ -134,11 +113,18 @@ export async function onRequestPost(context) {
     return new Response(JSON.stringify({ error: 'missing' }), { status: 400, headers: corsHeaders() });
   }
 
+  const attempt = await claimAttempt(env, { ip, maxPerIp: MAX_FAILS });
+  if (!attempt) {
+    return new Response(JSON.stringify({ error: 'rate_limited' }), {
+      status: 429,
+      headers: { ...corsHeaders(), 'Retry-After': String(RETRY_AFTER_SEC) },
+    });
+  }
+
   let payload;
   try {
     payload = await verifyGoogleToken(credential, clientIds);
   } catch (e) {
-    await recordFailure(env, ip);
     return new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401, headers: corsHeaders() });
   }
 
@@ -164,13 +150,14 @@ export async function onRequestPost(context) {
     }
   }
 
+  if (!memberSlug && !email) {
+    return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
+  }
+  await releaseAttempt(env, attempt);
+
   // 3) Self-enrollment. Google tokens carry the display name, so the extra
   // name screen is only needed if the claim is somehow absent.
   if (!memberSlug) {
-    if (!email) {
-      await recordFailure(env, ip);
-      return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
-    }
     const name = fullName || String(payload.name || '').trim();
     if (!name) {
       return new Response(JSON.stringify({ needs_name: true }), { status: 200, headers: corsHeaders() });
@@ -190,11 +177,6 @@ export async function onRequestPost(context) {
       return new Response(JSON.stringify({ error: created.error }), { status: created.status || 400, headers: corsHeaders() });
     }
     return await issueSession(env, created.slug, { enrolled: true }, 'google');
-  }
-
-  if (!memberSlug) {
-    await recordFailure(env, ip);
-    return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
   }
 
   return await issueSession(env, memberSlug, {}, 'google');

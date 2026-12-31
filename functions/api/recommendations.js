@@ -1,5 +1,6 @@
 import { EXCLUDED_FROM_TASTE } from '../_shared/excluded-members.js';
 import { getSession } from '../_shared/auth.js';
+import { sharedLinkFrom } from '../_shared/watch-links.js';
 
 function corsHeaders() {
   return { 'Access-Control-Allow-Origin': 'https://showpicker.club', 'Content-Type': 'application/json' };
@@ -54,24 +55,12 @@ async function memberBased(env, member) {
       ROUND(AVG(CAST(s.rating AS REAL)), 1) AS avg_rating,
       GROUP_CONCAT(DISTINCT s.member_slug) AS who_slugs,
       GROUP_CONCAT(DISTINCT s.list) AS list_states,
-      (SELECT s2.network FROM shows_v s2
+      (SELECT json_group_array(json_object('id', s2.id, 'network', s2.network, 'network_url', s2.network_url))
+         FROM shows_v s2
         WHERE LOWER(s2.title) = LOWER(s.title) AND s2.archived = 0
           AND s2.network IS NOT NULL AND s2.network != ''
           AND s2.network_url IS NOT NULL AND s2.network_url != ''
-          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%'
-        ORDER BY
-          CASE WHEN INSTR(LOWER(s2.network_url), LOWER(REPLACE(REPLACE(s2.network, ' ', ''), '+', ''))) > 0 THEN 0 ELSE 1 END,
-          s2.id
-        LIMIT 1) AS network,
-      (SELECT s2.network_url FROM shows_v s2
-        WHERE LOWER(s2.title) = LOWER(s.title) AND s2.archived = 0
-          AND s2.network IS NOT NULL AND s2.network != ''
-          AND s2.network_url IS NOT NULL AND s2.network_url != ''
-          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%'
-        ORDER BY
-          CASE WHEN INSTR(LOWER(s2.network_url), LOWER(REPLACE(REPLACE(s2.network, ' ', ''), '+', ''))) > 0 THEN 0 ELSE 1 END,
-          s2.id
-        LIMIT 1) AS network_url,
+          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%') AS links,
       (SELECT s2.poster_url FROM shows_v s2
         WHERE LOWER(s2.title) = LOWER(s.title) AND s2.poster_url IS NOT NULL
         LIMIT 1) AS poster_url,
@@ -129,24 +118,12 @@ async function contentBased(env, member) {
       ROUND(AVG(CAST(s.rating AS REAL)), 1) AS avg_rating,
       GROUP_CONCAT(DISTINCT s.member_slug) AS who_slugs,
       GROUP_CONCAT(DISTINCT s.list) AS list_states,
-      (SELECT s2.network FROM shows_v s2
+      (SELECT json_group_array(json_object('id', s2.id, 'network', s2.network, 'network_url', s2.network_url))
+         FROM shows_v s2
         WHERE LOWER(s2.title) = LOWER(s.title) AND s2.archived = 0
           AND s2.network IS NOT NULL AND s2.network != ''
           AND s2.network_url IS NOT NULL AND s2.network_url != ''
-          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%'
-        ORDER BY
-          CASE WHEN INSTR(LOWER(s2.network_url), LOWER(REPLACE(REPLACE(s2.network, ' ', ''), '+', ''))) > 0 THEN 0 ELSE 1 END,
-          s2.id
-        LIMIT 1) AS network,
-      (SELECT s2.network_url FROM shows_v s2
-        WHERE LOWER(s2.title) = LOWER(s.title) AND s2.archived = 0
-          AND s2.network IS NOT NULL AND s2.network != ''
-          AND s2.network_url IS NOT NULL AND s2.network_url != ''
-          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%'
-        ORDER BY
-          CASE WHEN INSTR(LOWER(s2.network_url), LOWER(REPLACE(REPLACE(s2.network, ' ', ''), '+', ''))) > 0 THEN 0 ELSE 1 END,
-          s2.id
-        LIMIT 1) AS network_url,
+          AND s2.network_url NOT LIKE '%search%' AND s2.network_url NOT LIKE '%/s?%') AS links,
       (SELECT s2.poster_url FROM shows_v s2
         WHERE LOWER(s2.title) = LOWER(s.title) AND s2.poster_url IS NOT NULL
         LIMIT 1) AS poster_url,
@@ -239,9 +216,11 @@ export async function onRequestGet(context) {
   const isSeedOnly = !stats.engaged;
   const useContent = isSeedOnly || stats.active_count < COLD_START_THRESHOLD;
 
-  const { candidates, neighbor_pool } = useContent
+  const { candidates: found, neighbor_pool } = useContent
     ? await contentBased(env, member)
     : await memberBased(env, member);
+  const candidates = found.map(({ links, ...c }) =>
+    ({ ...c, ...sharedLinkFrom(JSON.parse(links).sort((a, b) => a.id - b.id)) }));
 
   const picks = diversify(candidates, 3, 2);
 

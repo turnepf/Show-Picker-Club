@@ -1,14 +1,15 @@
 import { fetchEnrichment, fetchEnrichmentById, fallbackNetwork } from '../_shared/enrichment.js';
 import { writeTitle, titleFieldsFromEnrichment } from '../_shared/titles.js';
 import { getSession } from '../_shared/auth.js';
-import { canonicalNetwork, networkFromUrl, networkSearchUrl } from '../_shared/networks.js';
+import { canonicalNetwork, networkFromUrl, networkSearchUrl, validNetworkName } from '../_shared/networks.js';
 import { lookupWatchmodeUrl } from '../_shared/watch-providers.js';
 import { safeNetworkUrl } from '../_shared/url-utils.js';
 import { chargeSpend } from '../_shared/spend-meter.js';
 import { syncWatchers, watchersForShows, attachAddedByMembers } from '../_shared/watchers.js';
 import { sameShowWhere } from '../_shared/same-show.js';
 import { insertCopy } from '../_shared/insert-copy.js';
-import { setWatchLink } from '../_shared/watch-links.js';
+import { setWatchLink, linkForOthers } from '../_shared/watch-links.js';
+import { normalizeShowFields } from '../_shared/show-fields.js';
 import { normalizeAmazonUrl } from '../_shared/amazon-urls.js';
 
 
@@ -50,6 +51,7 @@ export async function onRequestGet(context) {
       delete r.watching_with;
       delete r.recommended_by;
       delete r.added_by;
+      r.network_url = linkForOthers(r.network_url, r.network);
     }
   } else {
     // Named members ride along with the owner's own rows so the list can draw
@@ -84,6 +86,10 @@ export async function onRequestPost(context) {
   }
 
   const body = await request.json();
+  const invalidField = normalizeShowFields(body);
+  if (invalidField) {
+    return new Response(JSON.stringify({ error: `invalid ${invalidField}` }), { status: 400, headers: corsHeaders() });
+  }
   const { title, network, recommended_by, list, notes, network_url, movie, full_series, watching_with } = body;
   if (!title || !list) {
     return new Response(JSON.stringify({ error: 'Title and list are required' }), { status: 400, headers: corsHeaders() });
@@ -95,9 +101,9 @@ export async function onRequestPost(context) {
   // The network name is rendered as markup on the member page's service-count
   // footer and in the admin URL-cleanup console, and canonicalNetwork() echoes
   // a name it doesn't recognize, so an unrecognized value is stored verbatim.
-  // Reject markup at the writer rather than trusting every present and future
+  // Reject markup and over-long names at the writer rather than trusting every present and future
   // read path to escape it. The edit handler carries the same check.
-  if (network && /[<>"'&]/.test(String(network))) {
+  if (!validNetworkName(network)) {
     return new Response(JSON.stringify({ error: 'invalid network' }), { status: 400, headers: corsHeaders() });
   }
 

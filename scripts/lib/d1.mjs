@@ -42,3 +42,19 @@ export class Stmt {
     return { meta: { changes: Number(r.changes ?? 0), last_row_id: Number(r.lastInsertRowid ?? 0) } };
   }
 }
+
+// The same env with a wait on either side of every statement, so requests
+// started together interleave the way they do in production.
+export function withLatency(env, ms = 8) {
+  const wait = () => new Promise((r) => setTimeout(r, 1 + Math.random() * ms));
+  const slow = (stmt) => ({
+    bind: (...args) => slow(stmt.bind(...args)),
+    ...Object.fromEntries(['first', 'all', 'run'].map((m) => [m, async () => {
+      await wait();
+      const out = await stmt[m]();
+      await wait();
+      return out;
+    }])),
+  });
+  return { ...env, DB: { ...env.DB, prepare: (sql) => slow(env.DB.prepare(sql)) } };
+}

@@ -934,8 +934,31 @@ service-count footer and into the admin URL-cleanup console.
 - **Every writer of a column, not the one you found.** `network` has two:
   the add handler and the edit handler. Guarding only the insert leaves the
   field open.
+- **One rule for a service name.** `validNetworkName()` in `_shared/networks.js`
+  is what add, edit and import all call: text, no markup, and at most
+  `NETWORK_NAME_MAX` (60) characters. Add and edit answer 400; import drops
+  the name and keeps the show. The vibe prompt trims to the same limit.
 - **A fix at the sink does not clean stored rows.** Anything already persisted
   needs a backfill or it stays dangerous to any reader that forgets.
+
+Enforcers: `scripts/shows-authz-test.mjs`, `scripts/import-list-test.mjs`, and
+`scripts/vibe-scope-test.mjs` for the prompt.
+
+## 23a. A show field is stored as the type the apps decode
+
+SQLite keeps whatever type a column is given, and the native apps decode
+integers. So every handler that writes a show row reads its typed fields
+through `_shared/show-fields.js`.
+
+- **`list` is one of the four** (`LIST_KEYS`), on add as on edit, move,
+  reorder and import.
+- **`movie`, `full_series` and `archived` are 0 or 1.** Booleans, `"1"`,
+  `"true"` and their opposites are read as what they mean, and null or blank
+  is 0. `tmdb_id` is a positive integer, or null for no pick. Anything else is
+  a 400 and nothing is written.
+- **A copy is built from validated values.** `ensureCopy()` reads the source
+  row's flags through `storedFlag()`, so a copy on a group-mate's list always
+  holds integers.
 
 Enforcer: `scripts/shows-authz-test.mjs`.
 
@@ -968,16 +991,28 @@ Watch button under a real service's name.
   member's link. Both now store only what the adder chose or the service's
   search placeholder; the real link reaches the copy through `watch_links`
   and `shows_v`, where the provenance rules above already apply.
-- **A denylist is not the control.** Excluding the demo account was correct and
-  insufficient — open signup means the next untrusted row is one registration
-  away.
-- **A narrowing check reports what it narrowed.** `skipped` is in the response
+- **Other people see a link only on a host we list.** The nightly
+  `propagateGoodUrls` copies a link only when its host belongs to the copy's
+  service (`shareableUrl`). Showing one is a little looser: `linkForOthers`
+  and `sharedLinkFrom` in `_shared/watch-links.js` take any host in
+  `_shared/networks.js`, because a title sold on Apple often carries the
+  service that made it. They cover every read that returns another member's
+  link: `/api/popular`, group Trending, Vibe, `/api/recommendations`, another
+  member's list, all-libraries search and the show card. Without a link the
+  service's name still shows, and the owner always sees their own. A host
+  that isn't listed shares nothing until it is added there. A new read that
+  returns another member's `network_url` needs one of the two. The Trending
+  snapshot carries a version, so a change to this rule doesn't wait a day.
+- **A narrowing check reports what it narrowed.** `skipped` (`urls_skipped`
+  from `inherit_networks`) is in the response
   so a provider host missing from the domain index surfaces as a number to go
   fix, rather than as the feature quietly doing less.
 - **And it still stops at a different show.** §17 applies here like everywhere
   else: a copy pinned to another `tmdb_id` is a different title sharing a name.
 
-Enforcer: `scripts/shows-authz-test.mjs`, and for the shared link `scripts/watch-links-test.mjs`.
+Enforcer: `scripts/shows-authz-test.mjs`; `scripts/watch-links-test.mjs` for
+the shared link and the reads; `scripts/url-cleanup-authz-test.mjs` for the
+nightly copy.
 
 ## 25. A time window compares like with like
 
@@ -1287,8 +1322,8 @@ table.
 the most-reached code in the product, and every one of them sets a cookie.
 
 - **No session from another site.** `/auth/login`, `/auth/enroll`,
-  `/auth/apple`, `/auth/google` and `/auth/request-code` refuse a browser
-  request whose `Sec-Fetch-Site` or `Origin` says it came from somewhere else
+  `/auth/apple`, `/auth/google`, `/auth/passkey-finish` and
+  `/auth/request-code` refuse a browser request whose `Sec-Fetch-Site` or `Origin` says it came from somewhere else
   (`_shared/cross-site.js`). Those endpoints parse JSON whatever the
   Content-Type, so a plain cross-site form could otherwise sign a visitor into
   an attacker's account. Native apps send neither header and are unaffected.
@@ -1299,6 +1334,15 @@ the most-reached code in the product, and every one of them sets a cookie.
   locks that email and spends its live codes (`_shared/signup-guard.js`). The
   failure is keyed by a hash, so the log holds no address. Signup codes also
   have a club-wide ceiling (20 an hour, 50 a day) past which nothing is sent.
+- **An attempt is counted before it is checked.** `claimAttempt()`
+  (`_shared/sign-in-attempts.js`) counts and inserts in one statement, so
+  attempts that arrive together share one cap. A good code or token takes its
+  count back with `releaseAttempt()`; a wrong one leaves the row as the
+  record. The demo account's fixed code is capped per IP only, so wrong tries
+  elsewhere don't stop App Review signing in.
+- **Account-deletion codes have the same caps, counted apart.** Five per IP and
+  ten per member in 15 minutes, under the member's own deletion key, so
+  reaching the member cap never stops that member signing in.
 - **An identity provider's email counts only when it says it checked it.**
   Sign in with Apple links or enrolls by email only when `email_verified` is
   true, as Google already required. A linked Apple id still signs in.
@@ -1306,7 +1350,12 @@ the most-reached code in the product, and every one of them sets a cookie.
   a same-origin path.
 
 Enforcer: `scripts/auth-code-flow-test.mjs` (cross-site refusals, the per-email
-lockout, the signup ceiling, logout, and Apple's `email_verified`).
+lockout, attempts sent together, the signup ceiling, logout, and Apple's
+`email_verified`),
+`scripts/passkey-flow-test.mjs`, `scripts/member-references-test.mjs` (deletion
+codes), and `check-static.sh` (every file in
+`functions/auth/` that issues a session makes the same-site check and counts
+attempts through the shared helper).
 
 ## 31. A member who leaves takes every reference with them
 

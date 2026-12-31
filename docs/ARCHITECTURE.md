@@ -249,7 +249,8 @@ The structured half rides alongside as `watchers: [{slug, name}]` on `GET /api/s
 
 ### `trending_cache`
 Migration 067. Trending as a **daily snapshot**. One row: `day` (UTC date,
-the primary key), `payload` (the ranked shows as JSON), `computed_at`. The
+the primary key), `payload` (`{v, shows}`: the ranked shows as JSON, and the
+`SNAPSHOT_VERSION` they were computed under; any other version recomputes), `computed_at`. The
 first `GET /api/popular` of a UTC day runs the ranking query at its full
 50-row cap and stores it here; every later request that day reads this one
 row and slices it to the caller's `?limit=`. Yesterday's row is deleted when
@@ -337,13 +338,13 @@ Migration 047. Durable "every platform this member has ever used," unlike `sessi
 Stamped from two call sites, both via `_shared/platform.js#recordPlatformUsage()`: `_shared/auth.js#getSession()` (every authenticated API call — the reliable catch-all, since native apps send the header on every request) and `auth/check.js` (covers the web app, which only sends the header on that one ping). watchOS never calls `/auth/check` — it relays its session from the phone via WatchConnectivity and calls API endpoints directly — so `getSession()` is its only coverage.
 
 ### `failed_logins`
-Used by login throttling. Auto-pruned (>7 days) by the daily backup workflow.
+Used by login throttling, written by `_shared/sign-in-attempts.js`: a row is inserted before the code or token is checked and deleted if it was good, so what stays is the failures. Auto-pruned (>7 days) by the daily backup workflow.
 
 | Column         | Type | Notes |
 |----------------|------|-------|
 | `id`           | INTEGER PK | |
 | `ip`           | TEXT NOT NULL | |
-| `member_slug`  | TEXT | |
+| `member_slug`  | TEXT | Member slug, `signup:<hash>` for a signup code, or `delete:<slug>` for an account-deletion code |
 | `created_at`   | TEXT NOT NULL | |
 
 ### `title_traits` (migration 081)
@@ -555,7 +556,7 @@ in the app, and the manual Actions workflow that used to wrap it was deleted
 | `POST /api/enrich`                     | `functions/api/enrich.js`                  | POST    | session or `CRON_SECRET` header. A plain member session gets only the default pass over its own copies (body ignored), charged as `enrich` in `member_spend` (20/day, then `{skipped: 'rate_limited'}`); the options below are for the cron secret and admins, including an admin connection's `admin_refresh_show` — `{show_id}` refreshes that one row regardless of list, archive state or gaps, and skips the library-wide actor backfill (the `admin_refresh_show` tool). `{mode: "titles"}` rebuilds the shared `titles` table, and accepts the cron secret only |
 | `POST /api/sync-urls`                  | `functions/api/sync-urls.js`               | POST    | admin session or `X-Cron-Secret` (a member session is a no-op `{synced: 0}`); demo member's rows excluded as URL sources |
 | `GET /api/reporting`                   | `functions/api/reporting.js`               | GET     | admin session |
-| `POST /api/account-delete`             | `functions/api/account-delete.js`          | POST    | session; hard-deletes the caller's account after an emailed code confirms |
+| `POST /api/account-delete`             | `functions/api/account-delete.js`          | POST    | session; hard-deletes the caller's account after an emailed code confirms; wrong codes are capped at 5 per IP and 10 per member in 15 minutes, the member count kept apart from sign-in |
 | `POST /auth/enroll`                    | `functions/auth/enroll.js`                 | POST    | signup code from `enroll_otps` |
 | `POST /auth/google`                    | `functions/auth/google.js`                 | POST    | Google ID token (inert unless `GOOGLE_CLIENT_ID` set) |
 | `GET /auth/config`                     | `functions/auth/config.js`                 | GET     | none — public flags/keys for the login UI |
@@ -615,10 +616,10 @@ The `[slug]` param matches the full final segment (including `.ics`); the handle
 
 1. `POST /auth/login` with `{phone, code}` or `{email, code}` (codes are requested first via `POST /auth/request-code`). Sign in with Apple uses `POST /auth/apple` with Apple's identity token instead.
    - `request-code` caps a member to 5 code sends/hour, caps any single source IP to 10 sends/hour across all members (`MAX_PER_IP_PER_HOUR`, skipped when `CF-Connecting-IP` is missing so a shared "unknown" bucket can't lock out unrelated members), and logs the requester's IP on every row. On the **web** email form it also requires a Turnstile token (returns `403 {error:'captcha'}` on failure, checked *before* the membership lookup so it can't be used to probe which emails are members). This is gated on a browser `Origin` header so native iOS/tvOS email/phone login — which can't produce a Turnstile token — is never challenged, and is inert unless `TURNSTILE_SECRET_KEY` is set. That front-door check is the *only* Turnstile check on the path: the token is single-use, and until 2026-08 the unknown-email (signup-code) branch re-checked it, which fails closed for every native caller and silently dropped every signup code iOS and tvOS asked for. The email address of the configured demo account short-circuits before any of this and returns `{success:true}` without sending anything — see [Demo account](#demo-account). A delivery failure returns `502 {error:'send_failed'}` for members and strangers alike (whether a mail provider accepts an address doesn't depend on membership, so it leaks nothing, and swallowing it is what leaves someone waiting on a code that will never come). Sending a code never exposes it to the requester (it only ever goes to the address already on file), and the verify step's per-IP + per-member failure caps make the 6-digit code non-brute-forceable, so unrequested codes are a nuisance, not an account risk.
-2. Throttle check: 5 failed attempts per IP in 15 minutes → 429 with `Retry-After`.
-3. Resolve the member: phone → `member_phones` + Twilio Verify; email → `member_emails` + `login_otps`; Apple → verify the token, then `member_apple_ids` (or first-time email match against `member_emails`).
-4. On success: insert a `sessions` row (UUID id, member's name as `email`, 30-day `expires_at`), set an HttpOnly + Secure + SameSite=Lax `session=` cookie, return the slug.
-5. On failure: insert a `failed_logins` row, return 401.
+2. Resolve the member: phone → `member_phones` + Twilio Verify; email → `member_emails` + `login_otps`; Apple → verify the token, then `member_apple_ids` (or first-time email match against `member_emails`).
+3. Count the attempt (`claimAttempt()`, one statement): a `failed_logins` row goes in unless the IP already has 5, or the member 10, in 15 minutes → 429 with `Retry-After`. Only then is the code or token checked.
+4. On success: delete the attempt's row, insert a `sessions` row (UUID id, member's name as `email`, 30-day `expires_at`), set an HttpOnly + Secure + SameSite=Lax `session=` cookie, return the slug.
+5. On failure: leave the row, return 401.
 
 `functions/_shared/auth.js` exports `getSession(request, env)` which reads the cookie, queries the session row, checks `expires_at` and that the member isn't disabled (`members.disabled`, migration 030), and returns `{email, member_slug}` or `null`. Every mutating endpoint and `/api/reporting` calls `getSession` first. Disabling a member (`POST /api/admin-member-disable`, or the Disable button on `/members`) also deletes their sessions, so bans are immediate.
 
@@ -1180,7 +1181,7 @@ network from what TMDB says and is idempotent. `dismiss`, `save`,
 `resolve_conflict` and the rest stay admin-session-only, so a leaked cron
 secret cannot dismiss a title out of the queue or overwrite a link.
 
-`canonicalNetwork(name)` (from the same module) returns the canonical `stored` for any alias-or-stored name (case-insensitive). `POST /api/shows` and `PUT /api/shows/[id]` both run incoming `network` values through it so an alias submitted via API or pasted in the "other" field still ends up consistent in the DB.
+`canonicalNetwork(name)` (from the same module) returns the canonical `stored` for any alias-or-stored name (case-insensitive). `POST /api/shows` and `PUT /api/shows/[id]` both run incoming `network` values through it so an alias submitted via API or pasted in the "other" field still ends up consistent in the DB. A name is at most 60 characters (`NETWORK_NAME_MAX`); add and edit refuse a longer one, and the import drops it.
 
 **Default prices are US cents, and that bounds what can be priced.** `DEFAULT_PRICE_CENTS` seeds the Subscription Audit, which sums one currency. Free-to-air catch-up (BBC iPlayer, ITVX, Channel 4, Channel 5, ABC iview, SBS On Demand, 9Now, 7plus, 10 play) is `0` — the one figure that survives being quoted in dollars, and `0` means "we know it's free" where absent means "nobody has priced this". The paid non-US services (NOW, Stan, Binge, Foxtel) are deliberately **absent**: converting a pound or an Australian dollar into the total would be wrong twice, wrong rate and wrong currency, so those arrive unpriced and the member enters what they actually pay.
 
@@ -1361,7 +1362,7 @@ Refuses to merge an admin source (`cannot_merge_admin` — demote first), the de
 Body: `{secret, count}`. Runs the vibe trait-backfill loop described above. The iOS Vibe trait scoring screen calls it in a loop until the operator stops or every show is scored (the `vibe-admin.html` web UI was archived in 2026-08).
 
 ### `POST /api/admin-url-cleanup`
-Body: `{secret}`. The nightly `inherit_networks` runs `propagateGoodUrls` to push every known good URL out to any sibling row still on a placeholder (so the queue never surfaces a title that someone has already fixed). Then returns the residual queue: titles where *no* copy has a good URL yet. The companion Show Cleanup screen in the iOS app lets the operator paste a real deep link, then push it to every member's copy of that title in one go (the `url-cleanup.html` web UI was archived in 2026-08).
+Body: `{secret}`. The nightly `inherit_networks` runs `propagateGoodUrls` to push every known good URL out to any sibling row still on a placeholder (so the queue never surfaces a title that someone has already fixed). Only a link whose host belongs to the copy's service is pushed; the rest are counted in `urls_skipped` and don't keep a show out of the queue (INVARIANTS §24). Then returns the residual queue: titles where *no* copy has a good URL yet. The companion Show Cleanup screen in the iOS app lets the operator paste a real deep link, then push it to every member's copy of that title in one go (the `url-cleanup.html` web UI was archived in 2026-08).
 
 **Apple links vs. stored network (the `save` action).** A pasted URL normally overrules the operator's dropdown, because copy-paste catches the real platform and the dropdown is only judgement (`networkFromUrl`). `tv.apple.com` is the one exception: it is a storefront, not a service, carrying both Apple TV+ originals and rent/buy titles that stream on somebody else's subscription. Letting an Apple link set `network` relabels rentals as Apple TV+, which feeds straight into the Subscription Audit's per-network value. So for Apple domains the operator's pick wins and only the URL is stored. This is what makes it safe to use Apple links as the universal deep-link fallback while `network` keeps naming the service that actually carries the title.
 

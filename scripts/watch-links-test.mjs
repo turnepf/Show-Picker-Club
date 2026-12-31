@@ -303,5 +303,82 @@ console.log('\n== the show\'s own page beats an episode, a clean link beats a tr
   check('one clean link outranks three tracked ones', shared(env, 'HBO Max')?.url === HBO, JSON.stringify(shared(env, 'HBO Max')));
 }
 
+console.log('\n== other people see a copy\'s link only on a listed service (§24)');
+{
+  const OWN = 'https://shows.example.com/title/9';
+  const env = makeEnv();
+  const cookies = { owner: addMember(env, 'owner'), mate: addMember(env, 'mate') };
+  env._db.prepare("INSERT INTO groups (name, creator_slug) VALUES ('Us', 'owner')").run();
+  const group = env._db.prepare('SELECT MAX(id) AS id FROM groups').get().id;
+  for (const m of ['owner', 'mate']) env._db.prepare('INSERT INTO group_members (group_id, member_slug) VALUES (?, ?)').run(group, m);
+  const id = addShow(env, { member: 'owner', network: 'Netflix', url: OWN });
+  env._db.prepare("UPDATE shows SET created_at = datetime('now'), updated_at = datetime('now'), added_by = 'owner@example.com'").run();
+  const { TRAIT_NAMES } = await import(join(sandbox, 'functions', '_shared/vibe-traits.js'));
+  const trait = (key, title) => env._db.prepare(
+    `INSERT INTO title_traits (show_key, title, ${TRAIT_NAMES.join(', ')}) VALUES (?, ?, ${TRAIT_NAMES.map(() => 0.5).join(', ')})`
+  ).run(key, title);
+  trait(`tv:${TMDB_ID}`, TITLE);
+  // Something of the group-mate's own, so there is a profile to match picks to.
+  env._db.prepare(
+    `INSERT INTO shows (title, network, list, member_slug, archived, tmdb_id, tmdb_type, added_by, updated_at)
+     VALUES ('Mine', 'Hulu', 'watching', 'mate', 0, 77, 'tv', 'mate@example.com', datetime('now'))`).run();
+  trait('tv:77', 'Mine');
+
+  const load = async (p) => import(join(sandbox, 'functions', 'api', p));
+  const api = {
+    popular: await load('popular.js'), trending: await load('groups/[id]/trending.js'), vibe: await load('vibe.js'),
+    recs: await load('recommendations.js'), list: await load('shows.js'), all: await load('shows/all.js'), detail: showApi,
+  };
+  const get = async (name, who, query = '', params = {}) => {
+    env._db.exec('DELETE FROM trending_cache');
+    const request = new Request(`${ORIGIN}/api/x${query}`, { headers: who ? { Cookie: `session=${cookies[who]}` } : {} });
+    const res = await api[name].onRequestGet({ env, request, params, waitUntil: () => {} });
+    return res.json();
+  };
+  // The show on every read that can carry another member's link.
+  const reads = {
+    'Trending': async () => (await get('popular')).shows,
+    'group Trending': async () => (await get('trending', 'mate', '', { id: String(group) })).shows,
+    'Vibe picks': async () => (await get('vibe', 'mate', '?member=mate')).member.aligned_picks,
+    'someone else\'s Vibe outliers': async () => (await get('vibe', 'mate', '?member=owner')).member.outlier_picks,
+    'recommendations': async () => (await get('recs', 'mate', '?member=mate')).picks,
+    'someone else\'s list': async () => (await get('list', 'mate', '?member=owner')).shows,
+    'all libraries': async () => (await get('all', 'mate')).shows,
+    'the show card': async () => [(await get('detail', 'mate', '', { id: String(id) })).show],
+    'the logged-out show card': async () => [(await get('detail', null, '', { id: String(id) })).show],
+  };
+  // Recommendations need a shared cast member to surface the title.
+  const mine = env._db.prepare("SELECT id FROM shows WHERE member_slug = 'mate'").get().id;
+  for (const s of [id, mine]) env._db.prepare("INSERT INTO actors (show_id, name) VALUES (?, 'Jean Smart')").run(s);
+
+  const linkOn = async (read) => {
+    const row = (await read()).find((s) => s.title === TITLE);
+    return row ? { network: row.network, url: row.network_url } : 'missing';
+  };
+  for (const [name, read] of Object.entries(reads)) {
+    const got = await linkOn(read);
+    check(`${name}: names the service, without the link`, got.network === 'Netflix' && got.url === null, JSON.stringify(got));
+  }
+  const ownRow = (r) => r.find((s) => s.title === TITLE).network_url;
+  check('the owner keeps it on their list', ownRow((await get('list', 'owner', '?member=owner')).shows) === OWN);
+  check('and in their search', ownRow((await get('all', 'owner')).shows) === OWN);
+  check('and on the card', (await get('detail', 'owner', '', { id: String(id) })).show.network_url === OWN);
+  check('and in their own Vibe', ownRow((await get('vibe', 'owner', '?member=owner')).member.outlier_picks) === OWN);
+
+  const NETFLIX = 'https://www.netflix.com/title/80000001';
+  env._db.prepare('UPDATE shows SET network_url = ? WHERE id = ?').run(NETFLIX, id);
+  for (const [name, read] of Object.entries(reads)) {
+    const got = await linkOn(read);
+    check(`${name}: shows the service's own link`, got.url === NETFLIX, JSON.stringify(got));
+  }
+
+  const APPLE = 'https://tv.apple.com/us/show/hacks/umc.cmc.1';
+  env._db.prepare('UPDATE shows SET network_url = ? WHERE id = ?').run(APPLE, id);
+  for (const [name, read] of Object.entries(reads)) {
+    const got = await linkOn(read);
+    check(`${name}: shows a link on another listed service`, got.url === APPLE, JSON.stringify(got));
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

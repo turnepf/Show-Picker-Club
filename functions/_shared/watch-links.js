@@ -41,19 +41,45 @@ export function isPlaceholderUrl(url) {
   return !url || PLACEHOLDER.some((t) => t(url));
 }
 
+// Whether a link's host belongs to `network`. Apple's storefront has no domain
+// of its own (tv.apple.com is Apple TV+'s), so a tv.apple.com link is accepted
+// for either.
+function hostBelongsTo(url, network) {
+  return networkFromUrl(url) === network || storefrontFromUrl(url) === network;
+}
+
+// A copy's link as anyone but its owner sees it: the link when its host is a
+// service we list, else null. Looser than storing one, because a title sold
+// on Apple is often labelled with the service that made it. A service's own
+// search page passes, since that is what a copy with no deep link carries.
+export function linkForOthers(url, network) {
+  const safe = network ? safeNetworkUrl(url) : null;
+  return safe && (networkFromUrl(safe) || storefrontFromUrl(safe)) ? safe : null;
+}
+
+// The service and link that stand for a show, from its copies in order: the
+// first copy whose link is its own service's, then the first whose link may
+// be shown at all. With neither, the first copy's service and no link.
+export function sharedLinkFrom(copies) {
+  for (const c of copies) {
+    const link = shareableUrl(c.network_url, c.network);
+    if (link) return { network: c.network, network_url: link };
+  }
+  const shown = copies.find((c) => !isPlaceholderUrl(c.network_url) && linkForOthers(c.network_url, c.network));
+  if (shown) return { network: shown.network, network_url: linkForOthers(shown.network_url, shown.network) };
+  return { network: copies[0]?.network || null, network_url: null };
+}
+
 // The link as it should be stored for `network`, or null when it may not be
-// stored there at all: unsafe, a placeholder, or a host that belongs to some
-// other service. Apple's storefront has no domain of its own (tv.apple.com is
-// Apple TV+'s), so a tv.apple.com link is accepted for either.
+// stored there at all: unsafe, a placeholder, or a host that isn't that
+// service's.
 export function shareableUrl(url, network) {
   if (!network) return null;
   const safe = safeNetworkUrl(url);
   if (!safe) return null;
   const fixed = normalizeHboMaxUrl(normalizeAmazonUrl(safe));
   if (isPlaceholderUrl(fixed)) return null;
-  const host = networkFromUrl(fixed);
-  if (host !== network && storefrontFromUrl(fixed) !== network) return null;
-  return fixed;
+  return hostBelongsTo(fixed, network) ? fixed : null;
 }
 
 const keyOf = (row) => ({

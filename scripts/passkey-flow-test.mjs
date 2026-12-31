@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { Stmt } from './lib/d1.mjs';
+import { Stmt, withLatency } from './lib/d1.mjs';
 import { withLegacyShowColumns } from './lib/seed-titles.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -197,6 +197,11 @@ console.log('\n== register a passkey, then sign in with it');
   const authOptions = await (await authBegin.onRequestPost({ env, request: post('/auth/passkey-begin', {}) })).json();
   check('passkey-begin needs no session and no identifier', !!authOptions.challenge);
 
+  const elsewhere = post('/auth/passkey-finish', await device.assert(authOptions.challenge));
+  elsewhere.headers.set('Sec-Fetch-Site', 'cross-site');
+  const refused = await authFinish.onRequestPost({ env, request: elsewhere });
+  check('sign-in is accepted from this site only', refused.status === 403 && !refused.headers.get('Set-Cookie'));
+
   const signInResp = await authFinish.onRequestPost({
     env, request: post('/auth/passkey-finish', await device.assert(authOptions.challenge)),
   });
@@ -366,6 +371,35 @@ console.log('\n== expired challenges are refused');
     env, request: post('/auth/passkey-register-finish', await device.register(options.challenge), { cookie }),
   });
   check('a challenge past its expiry is refused', late.status === 400);
+}
+
+console.log('\n== passkey attempts sent together stop at the cap');
+{
+  const env = makeEnv();
+  addMember(env, 'patrick');
+  const cookie = addSession(env, 'patrick');
+  const device = await makeDevice();
+  const stranger = await makeDevice();
+  const options = await (await registerBegin.onRequestPost({ env, request: post('/auth/passkey-register-begin', {}, { cookie }) })).json();
+  await registerFinish.onRequestPost({ env, request: post('/auth/passkey-register-finish', await device.register(options.challenge), { cookie }) });
+  const counted = () => env._db.prepare('SELECT member_slug FROM failed_logins').all();
+  const begin = async (ip) => (await (await authBegin.onRequestPost({ env, request: post('/auth/passkey-begin', {}, { ip }) })).json()).challenge;
+
+  const good = await authFinish.onRequestPost({ env, request: post('/auth/passkey-finish', await device.assert(await begin())) });
+  check('a good passkey is not left counted', good.status === 200 && counted().length === 0);
+
+  const forged = await stranger.assert(await begin());
+  forged.credential_id = device.credentialIdB64;
+  await authFinish.onRequestPost({ env, request: post('/auth/passkey-finish', forged, { ip: '198.51.100.7' }) });
+  check('a failed one is counted against its member', counted().length === 1 && counted()[0].member_slug === 'patrick');
+
+  const bodies = [];
+  for (let i = 0; i < 20; i++) bodies.push(await stranger.assert(await begin()));
+  const slow = withLatency(env);
+  const statuses = (await Promise.all(bodies.map((b) =>
+    authFinish.onRequestPost({ env: slow, request: post('/auth/passkey-finish', b) })))).map((r) => r.status);
+  const n = (s) => statuses.filter((x) => x === s).length;
+  check('ten are checked and the rest wait', n(401) === 10 && n(429) === 10, statuses.join(','));
 }
 
 console.log(`\n${failed === 0 ? 'PASS' : 'FAILED'} — ${passed} passed, ${failed} failed\n`);
