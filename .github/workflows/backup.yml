@@ -53,7 +53,16 @@ jobs:
         run: |
           DATE=$(date -u +%Y-%m-%d)
           FILE="/tmp/shows-db-${DATE}.sql"
-          wrangler d1 export shows-db --remote --output "$FILE"
+          # Keep the tool's chatter out of the log; on failure print only its
+          # error lines, without URLs.
+          LOG=$(mktemp)
+          if ! wrangler d1 export shows-db --remote --output "$FILE" > "$LOG" 2>&1 || ! test -s "$FILE"; then
+            echo "::error::D1 export failed"
+            grep -i 'error' "$LOG" | sed -E 's#https?://.*#[link removed]#g' || true
+            rm -f "$LOG"
+            exit 1
+          fi
+          rm -f "$LOG"
           ls -lh "$FILE"
           echo "FILE=$FILE" >> "$GITHUB_ENV"
 
