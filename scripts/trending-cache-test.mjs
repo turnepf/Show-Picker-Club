@@ -189,7 +189,21 @@ console.log('\n== A corrupt snapshot recomputes instead of erroring');
   check('and answers with recomputed shows',
         (await body(res)).shows.some(s => s.title === 'Severance'));
   check('the corrupt row was overwritten with a real snapshot',
-        (() => { try { return Array.isArray(JSON.parse(cacheRow(env)[0].payload)); } catch { return false; } })());
+        (() => { try { return Array.isArray(JSON.parse(cacheRow(env)[0].payload).shows); } catch { return false; } })());
+}
+
+console.log('\n== A snapshot computed under earlier rules recomputes the same day');
+{
+  const env = makeEnv();
+  addMember(env, 'patrick');
+  addShow(env, { slug: 'patrick', title: 'Severance' });
+  env._db.prepare('INSERT INTO trending_cache (day, payload) VALUES (?, ?)')
+    .run(today, JSON.stringify([{ id: 1, title: 'From The Old Snapshot', member_slugs: 'patrick' }]));
+  const titles = (await body(await popular.onRequestGet({ env, request: req('/api/popular') }))).shows.map(s => s.title);
+  check('the unversioned snapshot is not served', titles.join() === 'Severance', titles.join());
+  addShow(env, { slug: 'patrick', title: 'Added Later' });
+  const again = (await body(await popular.onRequestGet({ env, request: req('/api/popular') }))).shows.map(s => s.title);
+  check('and its replacement is served from cache', again.join() === 'Severance', again.join());
 }
 
 console.log('\n== A pre-067 database (no trending_cache) still serves Trending');

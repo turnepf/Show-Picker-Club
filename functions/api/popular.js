@@ -2,6 +2,7 @@ import { EXCLUDED_FROM_TASTE } from '../_shared/excluded-members.js';
 import { getSession } from '../_shared/auth.js';
 import { TRENDING_LISTS_SQL } from '../_shared/trending-lists.js';
 import { sameShowJoin, showKeySql } from '../_shared/same-show.js';
+import { sharedLinkFrom } from '../_shared/watch-links.js';
 
 // One card per show: copies pinned to different TMDB entries that share a
 // title (three 2026 films are called "The Odyssey") stay separate cards, and
@@ -18,6 +19,10 @@ const EXCLUDED_SQL = EXCLUDED_FROM_TASTE.map(s => `'${s}'`).join(',');
 // join per row.
 const TRENDING_DEFAULT = 10;
 const TRENDING_MAX = 50;
+
+// The shape and rules the snapshot was computed under. Bump it when a change
+// must not wait for tomorrow: a snapshot carrying any other version recomputes.
+const SNAPSHOT_VERSION = 2;
 
 // Trending is a DAILY SNAPSHOT, recomputed at most once per UTC day. The
 // ranking below is the most expensive read in the product — correlated
@@ -47,9 +52,9 @@ async function computeTrending(env) {
        (SELECT x.rating FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.rating IS NOT NULL LIMIT 1) as rating,
        (SELECT x.genres FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.genres IS NOT NULL LIMIT 1) as genres,
        (SELECT x.network FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.network IS NOT NULL LIMIT 1) as network,
-       (SELECT x.network_url FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0
-          AND x.network_url IS NOT NULL AND x.network_url NOT LIKE '%/search%' AND x.network_url NOT LIKE '%/s?%'
-          AND x.network_url NOT LIKE '%?q=%' AND x.network_url NOT LIKE '%?query=%' LIMIT 1) as network_url
+       -- Every copy's service and link; the one to show is picked below.
+       (SELECT json_group_array(DISTINCT json_object('network', x.network, 'network_url', x.network_url))
+          FROM shows_v x WHERE ${SAME_AS_S} AND x.archived = 0 AND x.network_url IS NOT NULL) as links
      FROM shows_v s
      WHERE s.archived = 0
        AND s.member_slug NOT IN (${EXCLUDED_SQL})
@@ -87,6 +92,8 @@ async function computeTrending(env) {
   }
   for (const show of results) {
     show.actors = byShow.get(show.id) || null;
+    show.network_url = sharedLinkFrom(JSON.parse(show.links)).network_url;
+    delete show.links;
   }
   return results;
 }
@@ -111,13 +118,16 @@ export async function onRequestGet(context) {
   const cached = await env.DB.prepare('SELECT payload FROM trending_cache WHERE day = ?')
     .bind(day).first().catch(() => null);
   if (cached) {
-    try { rows = JSON.parse(cached.payload); } catch { rows = null; }
+    try {
+      const snapshot = JSON.parse(cached.payload);
+      if (snapshot.v === SNAPSHOT_VERSION) rows = snapshot.shows;
+    } catch { rows = null; }
   }
   if (!Array.isArray(rows)) {
     rows = await computeTrending(env);
     // Snapshot before the per-viewer pass below mutates the rows, and keep
     // the table at one row rather than accumulating a row per day.
-    const payload = JSON.stringify(rows);
+    const payload = JSON.stringify({ v: SNAPSHOT_VERSION, shows: rows });
     await env.DB.prepare('DELETE FROM trending_cache WHERE day != ?').bind(day).run().catch(() => {});
     await env.DB.prepare('INSERT OR REPLACE INTO trending_cache (day, payload) VALUES (?, ?)')
       .bind(day, payload).run().catch(() => {});
