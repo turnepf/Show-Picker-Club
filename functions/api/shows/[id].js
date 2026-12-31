@@ -10,7 +10,6 @@ import { creatorsForShow } from '../../_shared/people.js';
 import { syncWatchers, watchersForShow, unlinkShow, attachAddedByMembers } from '../../_shared/watchers.js';
 import { sameShowWhere } from '../../_shared/same-show.js';
 import { setWatchLink, linkForOthers } from '../../_shared/watch-links.js';
-import { setWatchLink } from '../../_shared/watch-links.js';
 import { LIST_KEYS } from '../../_shared/list-parse.js';
 import { normalizeShowFields, storedFlag } from '../../_shared/show-fields.js';
 

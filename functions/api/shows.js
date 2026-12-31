@@ -10,7 +10,6 @@ import { sameShowWhere } from '../_shared/same-show.js';
 import { insertCopy } from '../_shared/insert-copy.js';
 import { setWatchLink, linkForOthers } from '../_shared/watch-links.js';
 import { normalizeShowFields } from '../_shared/show-fields.js';
-import { setWatchLink } from '../_shared/watch-links.js';
 import { normalizeAmazonUrl } from '../_shared/amazon-urls.js';
 
 
