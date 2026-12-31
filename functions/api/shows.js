@@ -8,7 +8,7 @@ import { chargeSpend } from '../_shared/spend-meter.js';
 import { syncWatchers, watchersForShows, attachAddedByMembers } from '../_shared/watchers.js';
 import { sameShowWhere } from '../_shared/same-show.js';
 import { insertCopy } from '../_shared/insert-copy.js';
-import { setWatchLink } from '../_shared/watch-links.js';
+import { setWatchLink, linkForOthers } from '../_shared/watch-links.js';
 import { normalizeAmazonUrl } from '../_shared/amazon-urls.js';
 
 
@@ -50,6 +50,7 @@ export async function onRequestGet(context) {
       delete r.watching_with;
       delete r.recommended_by;
       delete r.added_by;
+      r.network_url = linkForOthers(r.network_url, r.network);
     }
   } else {
     // Named members ride along with the owner's own rows so the list can draw

@@ -968,16 +968,28 @@ Watch button under a real service's name.
   member's link. Both now store only what the adder chose or the service's
   search placeholder; the real link reaches the copy through `watch_links`
   and `shows_v`, where the provenance rules above already apply.
-- **A denylist is not the control.** Excluding the demo account was correct and
-  insufficient — open signup means the next untrusted row is one registration
-  away.
-- **A narrowing check reports what it narrowed.** `skipped` is in the response
+- **Other people see a link only on a host we list.** The nightly
+  `propagateGoodUrls` copies a link only when its host belongs to the copy's
+  service (`shareableUrl`). Showing one is a little looser: `linkForOthers`
+  and `sharedLinkFrom` in `_shared/watch-links.js` take any host in
+  `_shared/networks.js`, because a title sold on Apple often carries the
+  service that made it. They cover every read that returns another member's
+  link: `/api/popular`, group Trending, Vibe, `/api/recommendations`, another
+  member's list, all-libraries search and the show card. Without a link the
+  service's name still shows, and the owner always sees their own. A host
+  that isn't listed shares nothing until it is added there. A new read that
+  returns another member's `network_url` needs one of the two. The Trending
+  snapshot carries a version, so a change to this rule doesn't wait a day.
+- **A narrowing check reports what it narrowed.** `skipped` (`urls_skipped`
+  from `inherit_networks`) is in the response
   so a provider host missing from the domain index surfaces as a number to go
   fix, rather than as the feature quietly doing less.
 - **And it still stops at a different show.** §17 applies here like everywhere
   else: a copy pinned to another `tmdb_id` is a different title sharing a name.
 
-Enforcer: `scripts/shows-authz-test.mjs`, and for the shared link `scripts/watch-links-test.mjs`.
+Enforcer: `scripts/shows-authz-test.mjs`; `scripts/watch-links-test.mjs` for
+the shared link and the reads; `scripts/url-cleanup-authz-test.mjs` for the
+nightly copy.
 
 ## 25. A time window compares like with like
 

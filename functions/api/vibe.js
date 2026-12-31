@@ -5,6 +5,7 @@ import {
   LIST_WEIGHT, assignDistinct, centerFp, clubBaseline, computeFingerprint, cosineSim, pickCluster,
 } from '../_shared/vibe-match.js';
 import { showKeySql, keyWhere } from '../_shared/same-show.js';
+import { linkForOthers, sharedLinkFrom } from '../_shared/watch-links.js';
 
 // A fingerprint belongs to a show — a TMDB entry, or a title TMDB never
 // matched — not to a title: three 2026 films are called "The Odyssey"
@@ -227,21 +228,18 @@ async function candidatePool(env, traitCols) {
   const byKey = new Map();
   for (const c of copies) {
     let k = byKey.get(c.show_key);
-    if (!k) byKey.set(c.show_key, k = { held: false, network: null, network_url: null, rating: null });
+    if (!k) byKey.set(c.show_key, k = { held: false, links: [], rating: null });
     // The one place the taste exclusion belongs in this file: a
     // recommendation is a club-level claim ("someone here rates this"), so a
     // show no unexcluded member holds isn't offered to anyone.
     if (!EXCLUDED_FROM_TASTE.includes(c.member_slug)) k.held = true;
-    if (!k.network && c.network && c.network_url && !PLACEHOLDER_URL.test(c.network_url)) {
-      k.network = c.network;
-      k.network_url = c.network_url;
-    }
+    if (c.network && c.network_url && !PLACEHOLDER_URL.test(c.network_url)) k.links.push(c);
     if (k.rating == null && c.rating != null) k.rating = c.rating;
   }
   const pool = [];
   for (const t of traits) {
     const k = byKey.get(t.show_key);
-    if (k && k.held) pool.push({ ...t, network: k.network, network_url: k.network_url, rating: k.rating });
+    if (k && k.held) pool.push({ ...t, ...sharedLinkFrom(k.links), rating: k.rating });
   }
   return pool;
 }
@@ -353,6 +351,12 @@ export async function onRequestGet(context) {
      LEFT JOIN title_traits t ON t.show_key = ${KEY} AND (t.unknown_show = 0 OR t.unknown_show IS NULL)
      WHERE s.member_slug = ? AND s.archived = 0`
   ).bind(memberSlug).all();
+
+  // A member's own link is theirs to see; on someone else's profile it shows
+  // only when it belongs to the service.
+  if (memberSlug !== session.member_slug) {
+    for (const r of rows) r.network_url = linkForOthers(r.network_url, r.network);
+  }
 
   const scoredRows = rows.filter(r => r.show_key != null);
   const fp = computeFingerprint(scoredRows);

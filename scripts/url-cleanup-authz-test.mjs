@@ -108,15 +108,15 @@ console.log('\n== the scheduled action runs on a cron secret alone');
   addMember(env, 'quinn');
   addMember(env, 'stacy');
   // Two members agree the show is on Max; a third copy has no network at all.
-  addShow(env, { title: 'Hacks', member: 'patrick', network: 'Max', url: 'https://play.max.com/show/hacks' });
-  addShow(env, { title: 'Hacks', member: 'quinn', network: 'Max' });
+  addShow(env, { title: 'Hacks', member: 'patrick', network: 'HBO Max', url: 'https://play.max.com/show/hacks' });
+  addShow(env, { title: 'Hacks', member: 'quinn', network: 'HBO Max' });
   addShow(env, { title: 'Hacks', member: 'stacy' });
 
   const res = await post(env, 'inherit_networks', { cron: SECRET });
   const body = await res.json();
   check('the workflow is allowed in', res.status === 200, `got ${res.status}`);
   check('the orphan row adopted the network the club agrees on',
-    showRows(env, 'Hacks').every((r) => r.network === 'Max'), JSON.stringify(showRows(env, 'Hacks')));
+    showRows(env, 'Hacks').every((r) => r.network === 'HBO Max'), JSON.stringify(showRows(env, 'Hacks')));
   check('and picked up a sibling URL in the same pass',
     showRows(env, 'Hacks').every((r) => r.network_url === 'https://play.max.com/show/hacks'),
     JSON.stringify(body));
@@ -126,6 +126,34 @@ console.log('\n== the scheduled action runs on a cron secret alone');
   const body2 = await again.json();
   check('a second run finds nothing to do',
     body2.networks_set === 0 && body2.urls_filled === 0, JSON.stringify(body2));
+}
+
+console.log('\n== only a link whose host belongs to the service is copied');
+{
+  const env = makeEnv();
+  const admin = addMember(env, 'patrick', { admin: true });
+  for (const m of ['quinn', 'stacy', 'george']) addMember(env, m);
+  const OWN = 'https://shows.example.com/title/9';
+  const NETFLIX = 'https://www.netflix.com/title/80000001';
+
+  // Nothing but a link on some other site: it stays on the copy that has it.
+  addShow(env, { title: 'Dark', member: 'quinn', network: 'Netflix', url: OWN });
+  addShow(env, { title: 'Dark', member: 'stacy', network: 'Netflix' });
+  // The same, but another copy has the service's own link: that one is used.
+  addShow(env, { title: 'Ozark', member: 'quinn', network: 'Netflix', url: OWN });
+  addShow(env, { title: 'Ozark', member: 'stacy', network: 'Netflix' });
+  addShow(env, { title: 'Ozark', member: 'george', network: 'Netflix', url: NETFLIX });
+
+  const body = await (await post(env, 'inherit_networks', { cron: SECRET })).json();
+  const urls = (title) => showRows(env, title).map((r) => r.network_url);
+  check('a link on another host is not copied', urls('Dark')[1] === null, JSON.stringify(urls('Dark')));
+  check('and stays on the copy that has it', urls('Dark')[0] === OWN);
+  check('the service\'s own link is copied past it', urls('Ozark')[1] === NETFLIX, JSON.stringify(urls('Ozark')));
+  check('the response counts what was left alone',
+    body.urls_filled === 1 && body.urls_skipped === 2, JSON.stringify(body));
+
+  const queue = (await (await post(env, 'list', { cookie: admin })).json()).shows.map((s) => s.title);
+  check('a show with no link to share is in the cleanup queue', queue.join() === 'Dark', JSON.stringify(queue));
 }
 
 console.log('\n== it decides nothing a member disagrees about');

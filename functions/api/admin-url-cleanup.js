@@ -1,7 +1,7 @@
 import { canonicalNetwork, networkFromUrl, storefrontFromUrl } from '../_shared/networks.js';
 import { extractUrl, safeNetworkUrl } from '../_shared/url-utils.js';
 import { normalizeHboMaxUrl } from '../_shared/hbomax-urls.js';
-import { setWatchLink, liftWatchLinks } from '../_shared/watch-links.js';
+import { setWatchLink, liftWatchLinks, isPlaceholderUrl, shareableUrl } from '../_shared/watch-links.js';
 import { isAdmin } from '../_shared/admin.js';
 import { cronAuthorized } from '../_shared/secrets.js';
 import { fetchAvailability } from '../_shared/enrichment.js';
@@ -63,13 +63,14 @@ const QUEUE_FILTER = `
     AND s.network_url NOT LIKE 'https://play.hbomax.com/search/result?%'))
   -- A row escapes the queue only if its network is set AND another row
   -- of the same network already has a good URL (sync-urls will propagate
-  -- it). Rows with NULL network always belong in the queue — they can't
+  -- it; ?1 lists the copies whose link it won't, by id). Rows with NULL network always belong in the queue — they can't
   -- be auto-rescued because propagation is network-scoped now.
   AND (s.network IS NULL OR NOT EXISTS (
     SELECT 1 FROM shows s_good
     WHERE ${sameShowJoin('s_good', 's', { hasTitle: false })}
       AND s_good.archived = 0
       AND s_good.network = s.network
+      AND s_good.id NOT IN (SELECT value FROM json_each(?1))
       AND s_good.network_url IS NOT NULL
       AND s_good.network_url NOT LIKE '%/search%'
       AND s_good.network_url NOT LIKE '%/s?%'
@@ -212,30 +213,34 @@ async function reclassifyStorefronts(env, body) {
 
 // Copies a good link to sibling copies still on a placeholder. Nightly only
 // (inherit_networks); it used to also run on every page load.
+//
+// Only a link whose host belongs to the copy's service is a source
+// (docs/INVARIANTS.md §24). `skipped` counts the ones left where they are, so
+// a real provider host missing from _shared/networks.js shows up as a number.
 async function propagateGoodUrls(env) {
-  // Before listing, push every known good URL out to any sibling row that's
-  // still on a placeholder. Scoped to (show, network) because the same
-  // show can live on multiple services — copying URLs across networks
-  // would land members on the wrong streaming app at watch time.
-  const { results: sources } = await env.DB.prepare(
-    `SELECT tmdb_id, tmdb_type, movie, network, network_url FROM shows
-     WHERE archived = 0
-       AND network IS NOT NULL
-       AND network_url IS NOT NULL
-       AND network_url NOT LIKE '%/search%'
-       AND network_url NOT LIKE '%/s?%'
-       AND network_url NOT LIKE '%?q=%'
-       AND network_url NOT LIKE '%?query=%'
-       AND network_url NOT LIKE 'https://www.max.com/%'
-       AND network_url NOT LIKE 'https://www.hbomax.com/%'
-       AND network_url NOT LIKE 'https://play.hbomax.com/video/watch/%'
-       AND network_url NOT LIKE 'https://www.themoviedb.org/%'
-       AND network_url != 'https://www.amazon.com/s'
-       AND network_url != 'https://www.amazon.com/s/'
-     GROUP BY ${showKeySql('shows', { hasTitle: false })}, network`
+  // Scoped to (show, network) because the same show can live on multiple
+  // services: copying URLs across networks would land members on the wrong
+  // streaming app at watch time.
+  const { results } = await env.DB.prepare(
+    `SELECT id, tmdb_id, tmdb_type, movie, network, network_url,
+            ${showKeySql('shows', { hasTitle: false })} AS show_key
+       FROM shows
+      WHERE archived = 0
+        AND network IS NOT NULL AND network != ''
+        AND network_url IS NOT NULL
+      ORDER BY id`
   ).all();
+  const sources = new Map();
+  let skipped = 0;
+  for (const r of results) {
+    if (isPlaceholderUrl(r.network_url)) continue;
+    const link = shareableUrl(r.network_url, r.network);
+    if (!link) { skipped++; continue; }
+    const key = `${r.show_key}|${r.network}`;
+    if (!sources.has(key)) sources.set(key, { ...r, link });
+  }
   let filled = 0;
-  for (const src of sources) {
+  for (const src of sources.values()) {
     // Copies of this same show only: a different film sharing the title
     // has a different link, even on the same service.
     const same = sameShowWhere('shows', src, { forWrite: true, hasTitle: false });
@@ -255,13 +260,19 @@ async function propagateGoodUrls(env) {
               OR network_url LIKE 'https://www.themoviedb.org/%'
               OR network_url = 'https://www.amazon.com/s'
               OR network_url = 'https://www.amazon.com/s/')`
-    ).bind(src.network_url, ...same.binds, src.network).run();
+    ).bind(src.link, ...same.binds, src.network).run();
     filled += result.meta.changes;
   }
-  return filled;
+  return { filled, skipped };
 }
 
 async function fetchQueue(env) {
+  const { results: linked } = await env.DB.prepare(
+    `SELECT id, network, network_url FROM shows
+      WHERE archived = 0 AND network IS NOT NULL AND network_url IS NOT NULL`
+  ).all();
+  const notShared = linked.filter(r => !shareableUrl(r.network_url, r.network)).map(r => r.id);
+
   // One row per show (a TMDB entry, or a title TMDB never matched), with all
   // the member labels for its copies. Three films called "The Odyssey" are
   // three rows, each with its own link to find.
@@ -289,7 +300,7 @@ async function fetchQueue(env) {
     WHERE ${QUEUE_FILTER} AND ${NOT_DISMISSED}
     GROUP BY ${showKeySql('s')}
     ORDER BY LOWER(COALESCE(network, 'zzz')), LOWER(MIN(s.title))
-  `).all();
+  `).bind(JSON.stringify(notShared)).all();
 
   return results.map(r => ({
     id: r.id,
@@ -512,11 +523,11 @@ export async function onRequestPost(context) {
 
   if (action === 'inherit_networks') {
     const networksSet = await inheritNetworks(env);
-    const urlsFilled = await propagateGoodUrls(env);
+    const { filled: urlsFilled, skipped: urlsSkipped } = await propagateGoodUrls(env);
     // Then every show still without a shared link on a service takes the one
     // its copies carry (fill-only, host-checked — _shared/watch-links.js).
     const linksLifted = await liftWatchLinks(env);
-    return json({ ok: true, networks_set: networksSet, urls_filled: urlsFilled, links_lifted: linksLifted });
+    return json({ ok: true, networks_set: networksSet, urls_filled: urlsFilled, urls_skipped: urlsSkipped, links_lifted: linksLifted });
   }
 
   if (action === 'reclassify_storefronts') {

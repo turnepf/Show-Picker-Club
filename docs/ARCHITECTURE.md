@@ -249,7 +249,8 @@ The structured half rides alongside as `watchers: [{slug, name}]` on `GET /api/s
 
 ### `trending_cache`
 Migration 067. Trending as a **daily snapshot**. One row: `day` (UTC date,
-the primary key), `payload` (the ranked shows as JSON), `computed_at`. The
+the primary key), `payload` (`{v, shows}`: the ranked shows as JSON, and the
+`SNAPSHOT_VERSION` they were computed under; any other version recomputes), `computed_at`. The
 first `GET /api/popular` of a UTC day runs the ranking query at its full
 50-row cap and stores it here; every later request that day reads this one
 row and slices it to the caller's `?limit=`. Yesterday's row is deleted when
@@ -1361,7 +1362,7 @@ Refuses to merge an admin source (`cannot_merge_admin` — demote first), the de
 Body: `{secret, count}`. Runs the vibe trait-backfill loop described above. The iOS Vibe trait scoring screen calls it in a loop until the operator stops or every show is scored (the `vibe-admin.html` web UI was archived in 2026-08).
 
 ### `POST /api/admin-url-cleanup`
-Body: `{secret}`. The nightly `inherit_networks` runs `propagateGoodUrls` to push every known good URL out to any sibling row still on a placeholder (so the queue never surfaces a title that someone has already fixed). Then returns the residual queue: titles where *no* copy has a good URL yet. The companion Show Cleanup screen in the iOS app lets the operator paste a real deep link, then push it to every member's copy of that title in one go (the `url-cleanup.html` web UI was archived in 2026-08).
+Body: `{secret}`. The nightly `inherit_networks` runs `propagateGoodUrls` to push every known good URL out to any sibling row still on a placeholder (so the queue never surfaces a title that someone has already fixed). Only a link whose host belongs to the copy's service is pushed; the rest are counted in `urls_skipped` and don't keep a show out of the queue (INVARIANTS §24). Then returns the residual queue: titles where *no* copy has a good URL yet. The companion Show Cleanup screen in the iOS app lets the operator paste a real deep link, then push it to every member's copy of that title in one go (the `url-cleanup.html` web UI was archived in 2026-08).
 
 **Apple links vs. stored network (the `save` action).** A pasted URL normally overrules the operator's dropdown, because copy-paste catches the real platform and the dropdown is only judgement (`networkFromUrl`). `tv.apple.com` is the one exception: it is a storefront, not a service, carrying both Apple TV+ originals and rent/buy titles that stream on somebody else's subscription. Letting an Apple link set `network` relabels rentals as Apple TV+, which feeds straight into the Subscription Audit's per-network value. So for Apple domains the operator's pick wins and only the URL is stored. This is what makes it safe to use Apple links as the universal deep-link fallback while `network` keeps naming the service that actually carries the title.
 

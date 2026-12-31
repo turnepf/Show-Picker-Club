@@ -9,7 +9,7 @@ import { getRatingsSummary } from '../../_shared/ratings.js';
 import { creatorsForShow } from '../../_shared/people.js';
 import { syncWatchers, watchersForShow, unlinkShow, attachAddedByMembers } from '../../_shared/watchers.js';
 import { sameShowWhere } from '../../_shared/same-show.js';
-import { setWatchLink } from '../../_shared/watch-links.js';
+import { setWatchLink, linkForOthers } from '../../_shared/watch-links.js';
 
 function corsHeaders() {
   return { 'Access-Control-Allow-Origin': 'https://showpicker.club', 'Content-Type': 'application/json' };
@@ -155,6 +155,7 @@ export async function onRequestGet(context) {
   }
   const redacted = {};
   for (const k of PUBLIC_SHOW_FIELDS) if (k in show) redacted[k] = show[k];
+  redacted.network_url = linkForOthers(show.network_url, show.network);
   // `list` is whose-list-is-it information, so a logged-out visitor doesn't
   // get the real value — but the field has to be PRESENT. The Apple clients
   // decode a non-optional `list`, so omitting it failed the whole payload and
