@@ -2,7 +2,7 @@ import { fetchEnrichment, fetchEnrichmentById, fallbackNetwork, emptyEnrichment 
 import { syncTitle, writeTitle, titleFieldsFromEnrichment } from '../../_shared/titles.js';
 import { chargeSpend } from '../../_shared/spend-meter.js';
 import { getSession, updatedAtFor } from '../../_shared/auth.js';
-import { canonicalNetwork, networkFromUrl } from '../../_shared/networks.js';
+import { canonicalNetwork, networkFromUrl, validNetworkName } from '../../_shared/networks.js';
 import { lookupWatchmodeUrl } from '../../_shared/watch-providers.js';
 import { safeNetworkUrl } from '../../_shared/url-utils.js';
 import { getRatingsSummary } from '../../_shared/ratings.js';
@@ -238,7 +238,7 @@ export async function onRequestPut(context) {
   }
   // Same constraint as the add path — this is the second unguarded writer of
   // the network column, so validating only on insert leaves the field open.
-  if (body.network !== undefined && body.network && /[<>"'&]/.test(String(body.network))) {
+  if (!validNetworkName(body.network)) {
     return new Response(JSON.stringify({ error: 'invalid network' }), { status: 400, headers: corsHeaders() });
   }
   const val = (key) => body[key] !== undefined ? body[key] : existing[key];

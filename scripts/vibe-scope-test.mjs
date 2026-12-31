@@ -313,6 +313,29 @@ console.log('\n== the trait-fill queue covers her titles');
   check('and the queue stays admin-gated', gated.status === 403, `got ${gated.status}`);
 }
 
+console.log('\n== the scoring prompt trims the service name');
+{
+  const env = makeEnv();
+  env.ANTHROPIC_API_KEY = 'test-key';
+  addMember(env, 'admin', 'Ada Admin', { admin: 1 });
+  addShow(env, { slug: 'admin', title: 'Long Service' });
+  env._db.prepare('UPDATE shows SET network = ?').run('N'.repeat(500));
+  const cookie = addSession(env, 'admin');
+  const realFetch = globalThis.fetch;
+  let prompt = '';
+  globalThis.fetch = async (url, init) => {
+    prompt = JSON.parse(init.body).messages[0].content;
+    return new Response(JSON.stringify({ content: [{ text: '{"warmth": 0.5}' }] }));
+  };
+  const res = await vibeFill.onRequestPost({ env, request: new Request(ORIGIN + '/api/admin-vibe-fill', {
+    method: 'POST', headers: { Cookie: `session=${cookie}` }, body: JSON.stringify({ count: 1 }),
+  }) });
+  globalThis.fetch = realFetch;
+  check('the show is scored', (await res.json()).processed === 1);
+  const sent = (prompt.match(/^Network: (.*)$/m) || [])[1];
+  check('with at most 60 characters of the name', sent === 'N'.repeat(60), `${sent?.length}`);
+}
+
 console.log('\n== the club numbers are cached for a week');
 {
   // Every view used to rebuild every member's fingerprint from the whole

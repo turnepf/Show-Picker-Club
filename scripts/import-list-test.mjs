@@ -392,6 +392,18 @@ console.log('\n== the personal fields survive the round trip');
   check('updated_at is set — an import is member intent', !!row.updated_at);
 }
 
+console.log('\n== an over-long service name is dropped, and the show still imports');
+{
+  const env = makeEnv();
+  await commit.onRequestPost(context(env, post('/api/import/commit', { items: [
+    { title: 'Severance', list: 'watching', tmdb_id: 95396, tmdb_type: 'tv', network: 'N'.repeat(61) },
+    { title: 'The Wire', list: 'watching', tmdb_id: 1438, tmdb_type: 'tv', network: 'N'.repeat(60) },
+  ] })));
+  const byId = new Map(env._db.prepare('SELECT tmdb_id, network FROM shows').all().map((r) => [r.tmdb_id, r]));
+  check('61 characters is dropped', byId.has(95396) && byId.get(95396).network === null, String(byId.get(95396)?.network));
+  check('60 characters is kept', byId.get(1438)?.network === 'N'.repeat(60), String(byId.get(1438)?.network));
+}
+
 console.log('\n== titles the member already has are skipped, not duplicated');
 {
   const env = makeEnv();

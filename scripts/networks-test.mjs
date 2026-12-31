@@ -42,7 +42,7 @@ cpSync(join(repoRoot, 'functions'), join(sandbox, 'functions'), { recursive: tru
 writeFileSync(join(sandbox, 'package.json'), '{"type":"module"}');
 
 const {
-  NETWORKS, DEFAULT_PRICE_CENTS, canonicalNetwork, knownNetwork,
+  NETWORKS, DEFAULT_PRICE_CENTS, canonicalNetwork, knownNetwork, validNetworkName,
   networkFromUrl, networkSearchUrl, isStorefront, networkCatalog,
 } = await import(join(sandbox, 'functions', '_shared', 'networks.js'));
 
@@ -323,6 +323,13 @@ console.log('\n== the network a row falls back to when the member picked none');
         twice.length === 2 && twice[0].id === 29221 && twice[1].id === 1);
   check('id-less legacy credits dedupe by name instead of colliding on undefined',
         dedupeCast([{ name: 'No Id' }, { name: 'no id ' }, { name: 'Other' }]).length === 2);
+}
+
+// The rule add, edit and import apply has to accept every name the table knows.
+{
+  const refused = NETWORKS.flatMap((n) => [n.stored, ...n.aliases]).filter((n) => !validNetworkName(n));
+  check('every stored name and alias is accepted', refused.length === 0, refused.join(', '));
+  check('no name at all is accepted', [null, undefined, ''].every(validNetworkName));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

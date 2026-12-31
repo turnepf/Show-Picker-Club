@@ -934,10 +934,15 @@ service-count footer and into the admin URL-cleanup console.
 - **Every writer of a column, not the one you found.** `network` has two:
   the add handler and the edit handler. Guarding only the insert leaves the
   field open.
+- **One rule for a service name.** `validNetworkName()` in `_shared/networks.js`
+  is what add, edit and import all call: text, no markup, and at most
+  `NETWORK_NAME_MAX` (60) characters. Add and edit answer 400; import drops
+  the name and keeps the show. The vibe prompt trims to the same limit.
 - **A fix at the sink does not clean stored rows.** Anything already persisted
   needs a backfill or it stays dangerous to any reader that forgets.
 
-Enforcer: `scripts/shows-authz-test.mjs`.
+Enforcers: `scripts/shows-authz-test.mjs`, `scripts/import-list-test.mjs`, and
+`scripts/vibe-scope-test.mjs` for the prompt.
 
 ## 23a. A show field is stored as the type the apps decode
 

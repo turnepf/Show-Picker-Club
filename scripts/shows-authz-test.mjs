@@ -265,6 +265,19 @@ console.log('\n== the network name cannot carry markup past either writer');
   check('the stored network is unchanged',
     !String(rowById(env, id).network || '').includes('<'));
 
+  // The length limit, on both writers: 60 is stored, 61 is not.
+  const longest = 'N'.repeat(60);
+  const longAdd = await postShow(env, cookie, { title: 'Dark', list: 'watching', network: longest + 'N' });
+  check('the add path refuses a 61 character name', longAdd.status === 400, `got ${longAdd.status}`);
+  const longEdit = await putShow(env, cookie, id, { network: longest + 'N' });
+  check('the edit path refuses it too', longEdit.status === 400, `got ${longEdit.status}`);
+  const padded = await postShow(env, cookie, { title: 'Dark', list: 'watching', network: 'N' + ' '.repeat(100) });
+  check('padding counts toward the limit', padded.status === 400, `got ${padded.status}`);
+  const listName = await postShow(env, cookie, { title: 'Dark', list: 'watching', network: ['Netflix'] });
+  check('a name that is not text is refused', listName.status === 400, `got ${listName.status}`);
+  const atLimit = await postShow(env, cookie, { title: 'Dark', list: 'watching', network: longest });
+  check('a 60 character name saves', atLimit.status === 201 && (await atLimit.json()).show.network === longest, `got ${atLimit.status}`);
+
   // Absent means "leave it alone" on this handler, and that must not be read
   // as an empty string running into the guard.
   const untouched = await putShow(env, cookie, id, { title: 'Severance Season 2', list: 'watching' });
