@@ -8,6 +8,7 @@ import { chargeSpend } from '../_shared/spend-meter.js';
 import { syncWatchers, watchersForShows, attachAddedByMembers } from '../_shared/watchers.js';
 import { sameShowWhere } from '../_shared/same-show.js';
 import { insertCopy } from '../_shared/insert-copy.js';
+import { normalizeShowFields } from '../_shared/show-fields.js';
 import { setWatchLink } from '../_shared/watch-links.js';
 import { normalizeAmazonUrl } from '../_shared/amazon-urls.js';
 
@@ -84,6 +85,10 @@ export async function onRequestPost(context) {
   }
 
   const body = await request.json();
+  const invalidField = normalizeShowFields(body);
+  if (invalidField) {
+    return new Response(JSON.stringify({ error: `invalid ${invalidField}` }), { status: 400, headers: corsHeaders() });
+  }
   const { title, network, recommended_by, list, notes, network_url, movie, full_series, watching_with } = body;
   if (!title || !list) {
     return new Response(JSON.stringify({ error: 'Title and list are required' }), { status: 400, headers: corsHeaders() });

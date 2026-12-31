@@ -939,6 +939,24 @@ service-count footer and into the admin URL-cleanup console.
 
 Enforcer: `scripts/shows-authz-test.mjs`.
 
+## 23a. A show field is stored as the type the apps decode
+
+SQLite keeps whatever type a column is given, and the native apps decode
+integers. So every handler that writes a show row reads its typed fields
+through `_shared/show-fields.js`.
+
+- **`list` is one of the four** (`LIST_KEYS`), on add as on edit, move,
+  reorder and import.
+- **`movie`, `full_series` and `archived` are 0 or 1.** Booleans, `"1"`,
+  `"true"` and their opposites are read as what they mean, and null or blank
+  is 0. `tmdb_id` is a positive integer, or null for no pick. Anything else is
+  a 400 and nothing is written.
+- **A copy is built from validated values.** `ensureCopy()` reads the source
+  row's flags through `storedFlag()`, so a copy on a group-mate's list always
+  holds integers.
+
+Enforcer: `scripts/shows-authz-test.mjs`.
+
 ## 24. Provenance decides what may be copied onto another member's row
 
 `network_url` has two writers with very different trust: provider enrichment

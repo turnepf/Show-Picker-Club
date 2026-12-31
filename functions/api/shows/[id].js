@@ -10,6 +10,8 @@ import { creatorsForShow } from '../../_shared/people.js';
 import { syncWatchers, watchersForShow, unlinkShow, attachAddedByMembers } from '../../_shared/watchers.js';
 import { sameShowWhere } from '../../_shared/same-show.js';
 import { setWatchLink } from '../../_shared/watch-links.js';
+import { LIST_KEYS } from '../../_shared/list-parse.js';
+import { normalizeShowFields, storedFlag } from '../../_shared/show-fields.js';
 
 function corsHeaders() {
   return { 'Access-Control-Allow-Origin': 'https://showpicker.club', 'Content-Type': 'application/json' };
@@ -226,6 +228,10 @@ export async function onRequestPut(context) {
   }
 
   const body = await request.json();
+  const invalidField = normalizeShowFields(body);
+  if (invalidField) {
+    return new Response(JSON.stringify({ error: `invalid ${invalidField}` }), { status: 400, headers: corsHeaders() });
+  }
   // network_url is rendered into an href on the public site — only http(s).
   if (body.network_url !== undefined && body.network_url && !safeNetworkUrl(body.network_url)) {
     return new Response(JSON.stringify({ error: 'invalid network_url' }), { status: 400, headers: corsHeaders() });
@@ -236,6 +242,7 @@ export async function onRequestPut(context) {
     return new Response(JSON.stringify({ error: 'invalid network' }), { status: 400, headers: corsHeaders() });
   }
   const val = (key) => body[key] !== undefined ? body[key] : existing[key];
+  const flagVal = (key) => body[key] !== undefined ? body[key] : storedFlag(existing[key]);
   const title = val('title');
   const network_url = body.network_url !== undefined ? body.network_url : existing.network_url;
   // A URL the member is pasting in THIS edit still trumps the dropdown — if
@@ -261,15 +268,14 @@ export async function onRequestPut(context) {
   const list = val('list');
   // Same allowlist as move.js — the two write paths that set `list` have to
   // agree, or an edit can park a row on a list no screen renders.
-  const validLists = ['watching', 'waiting', 'recommending', 'next'];
-  if (!validLists.includes(list)) {
+  if (!LIST_KEYS.includes(list)) {
     return new Response(JSON.stringify({ error: 'Invalid list' }), { status: 400, headers: corsHeaders() });
   }
   const notes = val('notes');
-  const movie = val('movie');
-  const full_series = val('full_series');
+  const movie = flagVal('movie');
+  const full_series = flagVal('full_series');
   const watching_with = val('watching_with');
-  const archived = val('archived');
+  const archived = flagVal('archived');
 
   // Memo-only save: the card's Notes / Watching With fields save every time
   // the member leaves one, and nothing in them is TMDB's business. Every

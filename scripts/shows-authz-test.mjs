@@ -271,6 +271,106 @@ console.log('\n== the network name cannot carry markup past either writer');
   check('an edit that omits network still saves', untouched.status === 200, `got ${untouched.status}`);
 }
 
+console.log('\n== show fields are validated on add');
+{
+  const env = club();
+  const cookie = addSession(env, 'patrick');
+  const count = () => env._db.prepare('SELECT COUNT(*) AS n FROM shows').get().n;
+  const base = { title: 'Severance', list: 'watching' };
+  for (const [name, extra] of [
+    ['an unknown list', { list: 'nowhere' }],
+    ['a list that is not text', { list: ['watching'] }],
+    ['a movie flag that is a word', { movie: 'yes' }],
+    ['a movie flag out of range', { movie: 2 }],
+    ['a movie flag that is an object', { movie: {} }],
+    ['a full_series flag that is a word', { full_series: 'x' }],
+    ['a tmdb_id that is a word', { tmdb_id: 'abc', tmdb_type: 'tv' }],
+    ['a fractional tmdb_id', { tmdb_id: 1.5, tmdb_type: 'tv' }],
+  ]) {
+    const r = await postShow(env, cookie, { ...base, ...extra });
+    check(`${name} is 400`, r.status === 400, `got ${r.status}`);
+  }
+  check('and nothing was stored', count() === 0, `${count()} rows`);
+
+  // Every form a client sends, or could harmlessly send, lands as 0 or 1.
+  let n = 0;
+  for (const [sent, want] of [
+    [1, 1], [0, 0], [true, 1], [false, 0], ['1', 1], ['0', 0], ['true', 1], ['false', 0],
+    [null, 0], ['', 0], [undefined, 0],
+  ]) {
+    const r = await postShow(env, cookie, { title: `Flag Case ${++n}`, list: 'next', movie: sent, full_series: sent });
+    const { show } = await r.json();
+    check(`${JSON.stringify(sent) ?? 'an absent flag'} is stored as ${want}`,
+      r.status === 201 && show.movie === want && show.full_series === want,
+      `${r.status} ${JSON.stringify(show && [show.movie, show.full_series])}`);
+  }
+
+  for (const list of ['watching', 'waiting', 'recommending', 'next']) {
+    const r = await postShow(env, cookie, { title: `On ${list}`, list });
+    check(`the ${list} list still works`, r.status === 201, `got ${r.status}`);
+  }
+  const id = tmdbIdFor('Text Id', 'tv');
+  const r = await postShow(env, cookie, { title: 'Text Id', list: 'next', tmdb_id: String(id), tmdb_type: 'tv' });
+  check('a tmdb_id sent as digits is read as a number', r.status === 201 && (await r.json()).show.tmdb_id === id);
+  const none = await postShow(env, cookie, { title: 'No Id', list: 'next', tmdb_id: null, tmdb_type: null });
+  check('a null tmdb_id means no pick', none.status === 201, `got ${none.status}`);
+}
+
+console.log('\n== show fields are validated on edit');
+{
+  const env = club();
+  const cookie = addSession(env, 'patrick');
+  const id = (await (await postShow(env, cookie, { title: 'Severance', list: 'watching' })).json()).show.id;
+  for (const [name, body] of [
+    ['a movie flag that is a word', { movie: 'yes' }],
+    ['a full_series flag that is a word', { full_series: 'x' }],
+    ['an archived flag that is a word', { archived: 'x' }],
+    ['a null list', { list: null }],
+    ['a memo save carrying a bad flag', { notes: 'n', movie: 'x' }],
+  ]) {
+    const r = await putShow(env, cookie, id, body);
+    check(`${name} is 400`, r.status === 400, `got ${r.status}`);
+  }
+  const r = await putShow(env, cookie, id, { full_series: true, archived: true });
+  const saved = rowById(env, id);
+  check('booleans are stored as integers', r.status === 200 && saved.full_series === 1 && saved.archived === 1,
+    JSON.stringify([r.status, saved.full_series, saved.archived]));
+
+  // An edit that doesn't mention a flag writes back an integer whatever the
+  // row held, so archiving and restoring keep working on it.
+  env._db.prepare("UPDATE shows SET movie = 'x', full_series = 'x' WHERE id = ?").run(id);
+  const restored = await putShow(env, cookie, id, { archived: 0, list: 'next' });
+  const after = rowById(env, id);
+  check('an edit leaves integers behind', restored.status === 200 && after.movie === 0 && after.full_series === 0 && after.archived === 0,
+    JSON.stringify([restored.status, after.movie, after.full_series, after.archived]));
+}
+
+console.log('\n== a Watching With copy carries validated fields');
+{
+  const env = club();
+  addMember(env, 'quinn', 'Quinn Rosa');
+  env._db.prepare("INSERT INTO groups (name, creator_slug) VALUES ('Household', 'patrick')").run();
+  const gid = env._db.prepare('SELECT MAX(id) AS id FROM groups').get().id;
+  env._db.prepare("INSERT INTO group_members (group_id, member_slug) VALUES (?, 'patrick'), (?, 'quinn')").run(gid, gid);
+  const cookie = addSession(env, 'patrick');
+  const copies = () => env._db.prepare("SELECT * FROM shows WHERE member_slug = 'quinn' ORDER BY id").all();
+
+  await postShow(env, cookie, { title: 'Severance', list: 'nowhere', movie: 'yes', watcher_slugs: ['quinn'] });
+  check('a refused add makes no copy', copies().length === 0);
+
+  const r = await postShow(env, cookie, { title: 'Severance', list: 'watching', movie: false, full_series: true, watcher_slugs: ['quinn'] });
+  const [copy] = copies();
+  check('an accepted add makes one with integers', r.status === 201 && copy?.list === 'watching' && copy.movie === 0 && copy.full_series === 1,
+    JSON.stringify(copy && [copy.list, copy.movie, copy.full_series]));
+
+  const second = (await (await postShow(env, cookie, { title: 'Dark', list: 'next' })).json()).show.id;
+  env._db.prepare("UPDATE shows SET movie = 'x', full_series = 'x' WHERE id = ?").run(second);
+  await putShow(env, cookie, second, { watching_with: '', watcher_slugs: ['quinn'] });
+  const last = copies().at(-1);
+  check('a copy of an older row gets integers too', copies().length === 2 && last.movie === 0 && last.full_series === 0,
+    JSON.stringify(last && [last.movie, last.full_series]));
+}
+
 console.log('\n== a URL one member pasted is never pushed onto anyone else');
 {
   const env = club();
