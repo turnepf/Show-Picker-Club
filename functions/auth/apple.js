@@ -8,6 +8,7 @@
 // the name to the client, and only on the very first authorization).
 
 import { isCrossSiteBrowserRequest, crossSiteRefusal } from '../_shared/cross-site.js';
+import { claimAttempt, releaseAttempt, RETRY_AFTER_SEC } from '../_shared/sign-in-attempts.js';
 import { issueSession } from '../_shared/session.js';
 import { enrollmentThrottled, enrollMember } from '../_shared/enroll.js';
 
@@ -16,7 +17,6 @@ function corsHeaders() {
 }
 
 const MAX_FAILS = 5;
-const WINDOW_MIN = 15;
 
 // The token audience is the native app's bundle id, OR — for "Sign in with
 // Apple" on the website — the web Services ID. APPLE_CLIENT_ID may be a
@@ -33,20 +33,6 @@ function allowedClientIds(env) {
 
 // The demo member is the one behind DEMO_LOGIN_EMAIL — a single source of
 // truth shared with the email/code reviewer login (see _shared/demo.js).
-
-async function failureCount(env, ip) {
-  const since = new Date(Date.now() - WINDOW_MIN * 60 * 1000).toISOString();
-  const row = await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE ip = ? AND created_at > ?'
-  ).bind(ip, since).first();
-  return row?.cnt || 0;
-}
-
-async function recordFailure(env, ip, member) {
-  await env.DB.prepare(
-    'INSERT INTO failed_logins (ip, member_slug, created_at) VALUES (?, ?, ?)'
-  ).bind(ip, member || null, new Date().toISOString()).run();
-}
 
 // ---- JWT verification helpers ----
 
@@ -117,13 +103,6 @@ export async function onRequestPost(context) {
   if (isCrossSiteBrowserRequest(request)) return crossSiteRefusal();
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
 
-  if (await failureCount(env, ip) >= MAX_FAILS) {
-    return new Response(JSON.stringify({ error: 'rate_limited' }), {
-      status: 429,
-      headers: { ...corsHeaders(), 'Retry-After': String(WINDOW_MIN * 60) },
-    });
-  }
-
   let identityToken, fullName;
   try {
     const body = await request.json();
@@ -139,11 +118,18 @@ export async function onRequestPost(context) {
 
   const clientIds = allowedClientIds(env);
 
+  const attempt = await claimAttempt(env, { ip, maxPerIp: MAX_FAILS });
+  if (!attempt) {
+    return new Response(JSON.stringify({ error: 'rate_limited' }), {
+      status: 429,
+      headers: { ...corsHeaders(), 'Retry-After': String(RETRY_AFTER_SEC) },
+    });
+  }
+
   let payload;
   try {
     payload = await verifyAppleToken(identityToken, clientIds);
   } catch (e) {
-    await recordFailure(env, ip, null);
     return new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401, headers: corsHeaders() });
   }
 
@@ -173,18 +159,19 @@ export async function onRequestPost(context) {
     }
   }
 
+  if (!memberSlug && !email) {
+    // No email claim at all (rare; e.g. token from a prior app install
+    // whose relay was deleted). Nothing to key the account to — refuse.
+    return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
+  }
+  await releaseAttempt(env, attempt);
+
   // 3) Self-enrollment: an unrecognized identity becomes a new member.
   // Needs a name: Apple gives it to the CLIENT only (and only on first
   // authorization), so if none came with the request we answer
   // { needs_name: true } and the client re-posts the same token with
   // full_name. The token is re-verified on that second call.
   if (!memberSlug) {
-    if (!email) {
-      // No email claim at all (rare; e.g. token from a prior app install
-      // whose relay was deleted). Nothing to key the account to — refuse.
-      await recordFailure(env, ip, null);
-      return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
-    }
     if (!fullName) {
       return new Response(JSON.stringify({ needs_name: true }), { status: 200, headers: corsHeaders() });
     }
@@ -203,16 +190,6 @@ export async function onRequestPost(context) {
       return new Response(JSON.stringify({ error: created.error }), { status: created.status || 400, headers: corsHeaders() });
     }
     return await issueSession(env, created.slug, { enrolled: true }, 'apple');
-  }
-
-  // The enrollment branch above returns for every unrecognized identity that
-  // carries an email, so reaching here means Apple sent no email claim at
-  // all. (This is where DEMO_APPLE_FALLBACK used to route reviewers into the
-  // shared demo member; with signup always open there is nothing left for it
-  // to catch — App Review uses the DEMO_LOGIN_EMAIL/DEMO_LOGIN_CODE login.)
-  if (!memberSlug) {
-    await recordFailure(env, ip, null);
-    return new Response(JSON.stringify({ error: 'unrecognized' }), { status: 401, headers: corsHeaders() });
   }
 
   return await issueSession(env, memberSlug, {}, 'apple');

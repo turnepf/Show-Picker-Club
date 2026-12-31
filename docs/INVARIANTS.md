@@ -1299,6 +1299,12 @@ the most-reached code in the product, and every one of them sets a cookie.
   locks that email and spends its live codes (`_shared/signup-guard.js`). The
   failure is keyed by a hash, so the log holds no address. Signup codes also
   have a club-wide ceiling (20 an hour, 50 a day) past which nothing is sent.
+- **An attempt is counted before it is checked.** `claimAttempt()`
+  (`_shared/sign-in-attempts.js`) counts and inserts in one statement, so
+  attempts that arrive together share one cap. A good code or token takes its
+  count back with `releaseAttempt()`; a wrong one leaves the row as the
+  record. The demo account's fixed code is capped per IP only, so wrong tries
+  elsewhere don't stop App Review signing in.
 - **An identity provider's email counts only when it says it checked it.**
   Sign in with Apple links or enrolls by email only when `email_verified` is
   true, as Google already required. A linked Apple id still signs in.
@@ -1306,9 +1312,11 @@ the most-reached code in the product, and every one of them sets a cookie.
   a same-origin path.
 
 Enforcer: `scripts/auth-code-flow-test.mjs` (cross-site refusals, the per-email
-lockout, the signup ceiling, logout, and Apple's `email_verified`),
+lockout, attempts sent together, the signup ceiling, logout, and Apple's
+`email_verified`),
 `scripts/passkey-flow-test.mjs`, and `check-static.sh` (every file in
-`functions/auth/` that issues a session makes the same-site check).
+`functions/auth/` that issues a session makes the same-site check and counts
+attempts through the shared helper).
 
 ## 31. A member who leaves takes every reference with them
 

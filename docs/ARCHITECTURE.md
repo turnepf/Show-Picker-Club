@@ -337,7 +337,7 @@ Migration 047. Durable "every platform this member has ever used," unlike `sessi
 Stamped from two call sites, both via `_shared/platform.js#recordPlatformUsage()`: `_shared/auth.js#getSession()` (every authenticated API call — the reliable catch-all, since native apps send the header on every request) and `auth/check.js` (covers the web app, which only sends the header on that one ping). watchOS never calls `/auth/check` — it relays its session from the phone via WatchConnectivity and calls API endpoints directly — so `getSession()` is its only coverage.
 
 ### `failed_logins`
-Used by login throttling. Auto-pruned (>7 days) by the daily backup workflow.
+Used by login throttling, written by `_shared/sign-in-attempts.js`: a row is inserted before the code or token is checked and deleted if it was good, so what stays is the failures. Auto-pruned (>7 days) by the daily backup workflow.
 
 | Column         | Type | Notes |
 |----------------|------|-------|
@@ -615,10 +615,10 @@ The `[slug]` param matches the full final segment (including `.ics`); the handle
 
 1. `POST /auth/login` with `{phone, code}` or `{email, code}` (codes are requested first via `POST /auth/request-code`). Sign in with Apple uses `POST /auth/apple` with Apple's identity token instead.
    - `request-code` caps a member to 5 code sends/hour, caps any single source IP to 10 sends/hour across all members (`MAX_PER_IP_PER_HOUR`, skipped when `CF-Connecting-IP` is missing so a shared "unknown" bucket can't lock out unrelated members), and logs the requester's IP on every row. On the **web** email form it also requires a Turnstile token (returns `403 {error:'captcha'}` on failure, checked *before* the membership lookup so it can't be used to probe which emails are members). This is gated on a browser `Origin` header so native iOS/tvOS email/phone login — which can't produce a Turnstile token — is never challenged, and is inert unless `TURNSTILE_SECRET_KEY` is set. That front-door check is the *only* Turnstile check on the path: the token is single-use, and until 2026-08 the unknown-email (signup-code) branch re-checked it, which fails closed for every native caller and silently dropped every signup code iOS and tvOS asked for. The email address of the configured demo account short-circuits before any of this and returns `{success:true}` without sending anything — see [Demo account](#demo-account). A delivery failure returns `502 {error:'send_failed'}` for members and strangers alike (whether a mail provider accepts an address doesn't depend on membership, so it leaks nothing, and swallowing it is what leaves someone waiting on a code that will never come). Sending a code never exposes it to the requester (it only ever goes to the address already on file), and the verify step's per-IP + per-member failure caps make the 6-digit code non-brute-forceable, so unrequested codes are a nuisance, not an account risk.
-2. Throttle check: 5 failed attempts per IP in 15 minutes → 429 with `Retry-After`.
-3. Resolve the member: phone → `member_phones` + Twilio Verify; email → `member_emails` + `login_otps`; Apple → verify the token, then `member_apple_ids` (or first-time email match against `member_emails`).
-4. On success: insert a `sessions` row (UUID id, member's name as `email`, 30-day `expires_at`), set an HttpOnly + Secure + SameSite=Lax `session=` cookie, return the slug.
-5. On failure: insert a `failed_logins` row, return 401.
+2. Resolve the member: phone → `member_phones` + Twilio Verify; email → `member_emails` + `login_otps`; Apple → verify the token, then `member_apple_ids` (or first-time email match against `member_emails`).
+3. Count the attempt (`claimAttempt()`, one statement): a `failed_logins` row goes in unless the IP already has 5, or the member 10, in 15 minutes → 429 with `Retry-After`. Only then is the code or token checked.
+4. On success: delete the attempt's row, insert a `sessions` row (UUID id, member's name as `email`, 30-day `expires_at`), set an HttpOnly + Secure + SameSite=Lax `session=` cookie, return the slug.
+5. On failure: leave the row, return 401.
 
 `functions/_shared/auth.js` exports `getSession(request, env)` which reads the cookie, queries the session row, checks `expires_at` and that the member isn't disabled (`members.disabled`, migration 030), and returns `{email, member_slug}` or `null`. Every mutating endpoint and `/api/reporting` calls `getSession` first. Disabling a member (`POST /api/admin-member-disable`, or the Disable button on `/members`) also deletes their sessions, so bans are immediate.
 

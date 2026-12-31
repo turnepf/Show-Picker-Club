@@ -6,38 +6,30 @@
 // IP cap, so a distributed guesser could take a not-yet-registered email by
 // guessing its code and enrolling first (security audit run-2).
 //
-// Failures are counted in failed_logins under a key derived from the email (a
-// hash, so the log holds no address). Past the cap the email's live signup
+// Attempts are counted in failed_logins (_shared/sign-in-attempts.js) under a
+// key derived from the email (a hash, so the log holds no address). At the cap the email's live signup
 // codes are spent, so a guess that would have matched one stops matching.
 
-export const SIGNUP_WINDOW_MIN = 15;
-export const MAX_SIGNUP_FAILS = 10;
+import { claimAttempt, accountAttemptCount } from './sign-in-attempts.js';
+
+const MAX_SIGNUP_FAILS = 10;
 
 async function keyFor(email) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`signup:${email}`));
   return 'signup:' + [...new Uint8Array(digest)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function signupFailureCount(env, email) {
-  const since = new Date(Date.now() - SIGNUP_WINDOW_MIN * 60 * 1000).toISOString();
-  const row = await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM failed_logins WHERE member_slug = ? AND created_at > ?'
-  ).bind(await keyFor(email), since).first().catch(() => null);
-  return row?.cnt || 0;
+// Counts one signup-code attempt against both the IP and the email. Null
+// means a cap is reached; a good code releases the attempt.
+export async function claimSignupAttempt(env, { ip, maxPerIp, email }) {
+  return claimAttempt(env, { ip, maxPerIp, account: await keyFor(email), maxPerAccount: MAX_SIGNUP_FAILS });
 }
 
-export async function signupLocked(env, email) {
-  return (await signupFailureCount(env, email)) >= MAX_SIGNUP_FAILS;
-}
-
-// Records one wrong signup code against both the IP and the email. At the cap,
-// every live code for the email is spent.
-export async function recordSignupFailure(env, ip, email) {
-  const nowISO = new Date().toISOString();
-  await env.DB.prepare('INSERT INTO failed_logins (ip, member_slug, created_at) VALUES (?, ?, ?)')
-    .bind(ip, await keyFor(email), nowISO).run();
-  if (await signupLocked(env, email)) {
+// Call when a claimed attempt had the wrong code. At the cap, every live code
+// for the email is spent.
+export async function signupAttemptFailed(env, email) {
+  if (await accountAttemptCount(env, await keyFor(email)) >= MAX_SIGNUP_FAILS) {
     await env.DB.prepare('UPDATE enroll_otps SET used_at = ? WHERE email = ? AND used_at IS NULL')
-      .bind(nowISO, email).run().catch(() => {});
+      .bind(new Date().toISOString(), email).run().catch(() => {});
   }
 }
